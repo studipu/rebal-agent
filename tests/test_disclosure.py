@@ -266,6 +266,38 @@ def test_seen_after_briefing(dhome):
     assert f2["n_new"] == 0  # 어제 브리핑에 올린 공시는 다시 올리지 않음
 
 
+def test_rejected_briefing_disclosures_come_back(dhome):
+    """반려된 브리핑의 공시는 다음 수집에 다시 올라온다. 승인 대기 중이면 올라오지 않는다."""
+    f = run_all()[0]
+    assert service.fetch_disclosures(date="2026-12-07", client=fixture_client())["n_new"] == 0  # pending
+    approval.decide(f["run_id"], "reject", by="검토자", comment="다시")
+    again = service.fetch_disclosures(date="2026-12-07", client=fixture_client())
+    assert again["n_new"] == f["n_new"]
+    assert OLD not in {i["rcept_no"] for i in runs.read_json(again["run_id"], "disclosures.json")["new"]}
+
+
+def test_old_seen_format_still_read(dhome):
+    """예전 형식(접수번호 목록) 파일도 읽는다."""
+    service._seen_path().write_text(json.dumps([OLD]), encoding="utf-8")
+    assert service.load_seen() == {OLD}
+
+
+def test_reanalysis_records_rules_actually_used(dhome):
+    f = service.fetch_disclosures(date="2026-12-07", client=fixture_client())
+    a1 = service.analyze_disclosures(f["run_id"], client=fixture_client(), label_fn=fake_label("other"))
+    meta = runs.read_meta(f["run_id"])["steps"]["analyzed"]
+    assert meta["rules_changed_since_fetch"] is False
+    rules_file = paths.config_dir() / "disclosure_rules.yaml"
+    rules_file.write_text(rules_file.read_text(encoding="utf-8") + "\n# 수정\n", encoding="utf-8")
+    service.analyze_disclosures(f["run_id"], client=fixture_client(), label_fn=fake_label("other"))
+    meta = runs.read_meta(f["run_id"])["steps"]["analyzed"]
+    assert meta["rules_changed_since_fetch"] is True
+    assert meta["rules_sha256"] == paths.sha256_file(rules_file)
+    assert (runs.run_dir(f["run_id"]) / "rules_used.yaml").read_text(encoding="utf-8").endswith("# 수정\n")
+    assert runs.read_json(f["run_id"], "analysis.json")["meta"]["rules_changed_since_fetch"] is True
+    assert a1["run_id"] == f["run_id"]
+
+
 def test_briefing_needs_approval(dhome):
     f, _, _, _ = run_all()
     assert tools.export_approved(f["run_id"])["refused"]

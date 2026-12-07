@@ -75,7 +75,7 @@ uv run python -m rebal.approval status  <run_id>
 uv run python -m rebal.approval approve <run_id> --by 홍길동 --comment "확인"
 ```
 
-## 테스트가 확인하는 것 (`tests/`, 78개)
+## 테스트가 확인하는 것 (`tests/`, 81개)
 
 - 리밸런싱: 원본 파일 함정(cp949, `A001230`, 앞자리 0), 현금 부족 시 축소·잉여 배정 순서, 한도·검증 실패 시 주문지 없음, 에이전트가 점검을 건너뛰어도 차단
 - 공시: DART 상태 코드(013 빈 결과, 020·010 오류), 페이지 넘김, 이미 본 공시 제외, 규칙 분류·정정 접두어, 미분류만 LLM·범주 밖 답은 other, 희석률 손 계산 비교, 저장된 원본으로 네트워크 없이 재분석

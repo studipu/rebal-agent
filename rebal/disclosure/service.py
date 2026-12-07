@@ -25,15 +25,39 @@ def _seen_path():
     return paths.root() / "state" / "dart_seen.json"
 
 
-def load_seen() -> set[str]:
+def _read_seen() -> dict[str, str | None]:
+    """{접수번호: 브리핑 run_id}. 예전 형식(접수번호 목록)은 run 없이 본 것으로 읽는다."""
     f = _seen_path()
-    return set(json.loads(f.read_text(encoding="utf-8"))) if f.exists() else set()
+    if not f.exists():
+        return {}
+    data = json.loads(f.read_text(encoding="utf-8"))
+    return {no: None for no in data} if isinstance(data, list) else data
 
 
-def mark_seen(rcept_nos) -> None:
+def load_seen() -> set[str]:
+    """이미 브리핑에 올린 접수번호. 단, 사람이 **반려한** 브리핑의 공시는 다음 수집에 다시 올린다.
+
+    기록은 초안을 만들 때 하고(승인 대기 중인 공시가 다음 날 브리핑에 중복되지 않게),
+    판정은 수집할 때 그 run의 현재 승인 상태로 한다. core 승인 모듈은 공시 기능을 몰라도 된다.
+    """
+    seen, status = set(), {}
+    for no, run_id in _read_seen().items():
+        if run_id:
+            if run_id not in status:
+                a = approval.read(run_id)
+                status[run_id] = a["status"] if a else None
+            if status[run_id] == "rejected":
+                continue
+        seen.add(no)
+    return seen
+
+
+def mark_seen(rcept_nos, run_id: str | None = None) -> None:
     f = _seen_path()
     f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(json.dumps(sorted(load_seen() | set(rcept_nos))), encoding="utf-8")
+    data = _read_seen()
+    data.update({no: run_id for no in rcept_nos})
+    f.write_text(json.dumps(dict(sorted(data.items())), ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def live_client():
@@ -105,6 +129,11 @@ def analyze_disclosures(run_id: str, client=None, label_fn=None) -> dict:
     if meta.get("kind") != "disclosure":
         raise Refused(f"{run_id}는 공시 run 이 아님")
     data = runs.read_json(run_id, "disclosures.json")
+    # 분석에 실제로 쓴 규칙을 남긴다. 수집 후 규칙을 고쳐 재분석해도 어떤 규칙으로 나온 결과인지 알 수 있게.
+    rules_file = paths.config_dir() / "disclosure_rules.yaml"
+    rules_used = {"rules_sha256": paths.sha256_file(rules_file),
+                  "rules_changed_since_fetch": paths.sha256_file(rules_file) != meta.get("rules_sha256")}
+    (runs.run_dir(run_id) / "rules_used.yaml").write_bytes(rules_file.read_bytes())
     items, cmeta = classify.classify(data["new"], label_fn)
     rules = classify.category_by_id(classify.load_rules())
 
@@ -136,10 +165,11 @@ def analyze_disclosures(run_id: str, client=None, label_fn=None) -> dict:
 
     stored = [{**it, "extracted": _jsonable(it.get("extracted"))} for it in items]
     counts = {lvl: sum(1 for i in items if i["importance"] == lvl) for lvl in ("high", "medium", "low")}
-    analysis = {"meta": {"n_companies": len(meta["watchlist"]), "range": meta["range"], "classify": cmeta},
+    analysis = {"meta": {"n_companies": len(meta["watchlist"]), "range": meta["range"], "classify": cmeta,
+                         **rules_used},
                 "counts": counts, "items": stored}
     runs.write_json(run_id, "analysis.json", analysis)
-    runs.update_step(run_id, "analyzed", {"counts": counts, **cmeta})
+    runs.update_step(run_id, "analyzed", {"counts": counts, **cmeta, **rules_used})
     important = [{"corp_name": i["corp_name"], "title": i["title"], "category": i["category_name"],
                   "rcept_no": i["rcept_no"], "url": dart.viewer_url(i["rcept_no"]),
                   "figures": {k.strip(): extract.fmt(extract.to_number(v)) for k, v in
@@ -178,7 +208,7 @@ def draft_briefing(run_id: str, llm_fn=None) -> dict:
              "rejections": sum(m["rejections"] for m in metas.values())}
     runs.write_json(run_id, "draft_meta.json", dmeta)
     appr = approval.create_pending(run_id, {"briefing": "briefing.md"}, export_file="briefing.md")
-    mark_seen(i["rcept_no"] for i in analysis["items"])
+    mark_seen((i["rcept_no"] for i in analysis["items"]), run_id)
     source = "llm" if sources and all(s == "llm" for s in sources) else (
         "template_fallback" if sources and not any(s == "llm" for s in sources) else ("mixed" if sources else "none"))
     runs.update_step(run_id, "briefing_draft", {"source": source, "rejections": dmeta["rejections"]})
