@@ -1,0 +1,207 @@
+# 개발 기록 (DEVLOG)
+
+> 개발을 처음부터 따라갈 수 있게, 단계마다 **무엇을 / 왜 / 어떻게 확인했는지 / 막힌 점**을 남긴다.
+> 각 단계는 git 커밋과 대응한다 (`git log --oneline`). 커밋은 코드를 다 쓴 뒤 단계별로 나눠 만들었으므로,
+> 중간 커밋 상태에서는 일부 테스트가 아직 없는 모듈을 참조할 수 있다. 최종 상태에서 `uv run pytest -q` 전부 통과.
+
+---
+
+## 1단계 (2026-12-07)
+
+### 0. 환경 준비
+
+**한 일**
+- `git init`, `uv init` 후 `pyproject.toml`을 직접 작성. 패키지는 `rebal/`(업무 로직)과 `rebal_mcp/`(MCP 서버) 두 개.
+- 의존성: pandas, openpyxl(엑셀), pyyaml(설정), pydantic(LLM 응답 스키마), anthropic(Claude API), mcp(MCP 서버), python-dotenv. 개발용 pytest.
+- Python 3.12로 고정 (`.python-version`). 시스템 Python은 3.14지만 라이브러리 호환성을 위해.
+
+**확인한 것 — 설치된 SDK 버전이 학습된 예제와 달랐다**
+- `anthropic` 2.17: structured output은 `client.messages.parse(output_format=PydanticModel)` → `resp.parsed_output`.
+  `output_config`(effort)와 `output_format`을 같이 줘도 SDK가 합쳐 준다 (SDK 소스의 `merge_output_config` 확인).
+- `mcp` 2.3: **`FastMCP`가 `MCPServer`로 이름이 바뀜** (`from mcp.server.mcpserver import MCPServer`).
+  `from mcp.server.fastmcp import FastMCP` 는 에러. → 설계 문서의 "FastMCP"는 v1 기준이었다.
+- API 키 없음 (`ANTHROPIC_API_KEY` 미설정, `ant` CLI 없음). → LLM 경로는 가짜 함수로 테스트하고, 실제 호출은 키를 넣은 뒤 확인해야 한다 (아래 "남은 확인").
+
+```bash
+uv sync
+uv run python -c "from mcp.server.mcpserver import MCPServer; print('ok')"
+```
+
+---
+
+### 1. 가상 데이터 (`scripts/make_data.py`)
+
+**한 일**
+- 가상 종목 12개 (6자리 코드, 앞자리 0 포함: `001230` 등).
+- 펀드 3개를 "목표 비중"과 "현재 비중"으로 정의하고, 현재 비중 × NAV / 가격으로 보유 수량을 만든다. 남는 돈이 현금.
+- 원본 파일 3종을 **현업 형식처럼** 만든다:
+  | 파일 | 일부러 넣은 함정 |
+  |---|---|
+  | `data/vendor/prices_20261210.csv` | cp949 인코딩, 한글 컬럼, `A001230` 코드, `"72,000"` 콤마 |
+  | `data/admin/holdings_20261210.xlsx` | 위에 머리글 3줄, 수량이 문자열 `"12,345"`, 일부 코드가 숫자 `1230` (엑셀이 0을 지운 상황) |
+  | `data/model/target_weights_20261210.csv` | 정상 형식 (자체 알고리즘 산출물 가정) |
+
+**왜**: 공고 ① "데이터 제공사 데이터를 알고리즘에 투입". 실무 자동화에서 가장 시간이 드는 부분이 원본 파일 정리라서, 그 함정을 재현해야 어댑터가 의미가 있다.
+
+**확인**
+```bash
+uv run python scripts/make_data.py
+iconv -f cp949 -t utf-8 data/vendor/prices_20261210.csv | head -3
+```
+
+**막힌 점 → 데이터 재설계 (2회)** — 아래 3번, 10번 참고.
+
+---
+
+### 2. 어댑터 (`rebal/adapters/`)
+
+**한 일**
+- `common.py`: `normalize_ticker()` — `'A001230'`, `1230`, `1230.0` → `'001230'`. `to_int()` — `'12,345'` → `12345`, 소수면 오류.
+- `vendor.py`: `pd.read_csv(..., encoding="cp949", dtype=str)`. **`dtype=str`가 핵심** — 안 주면 판다스가 `001230`을 숫자로 읽어 0이 사라진다.
+- `admin.py`: 머리글 줄 수가 파일마다 다를 수 있어서 "첫 칸이 `펀드코드`인 행"을 찾아 표의 시작으로 삼는다. 오류 시 **엑셀 행 번호**를 메시지에 넣는다 (`holdings.xlsx[보유종목] 6행: 숫자 형식 오류`).
+
+**확인**: `tests/test_adapters.py` — 원본이 정말 cp949인지(utf-8로 읽으면 실패), 숫자로 저장된 코드가 복원되는지, 잘못된 셀의 행 번호가 나오는지.
+
+---
+
+### 3. 포트폴리오와 주문 계산 (`rebal/portfolio.py`, `rebal/engine.py`)
+
+**한 일**
+- `portfolio.py`: 세 파일을 읽어 펀드별 `Portfolio`(NAV, 종목별 비중·목표·drift)를 만든다. 목표에 없는 보유 종목은 목표 0으로 본다.
+  목표 비중 합계 ≠ 1.0, 가격 파일에 없는 종목 등은 여기서 중단.
+- `engine.py` (SPEC 5장 규칙 그대로):
+  1. |drift| ≥ 1%p 종목만 거래
+  2. 목표 수량 = floor(목표 비중 × NAV / 가격)
+  3. 매도 먼저 → 매도 대금(수수료·거래세 차감) + 현금 − 버퍼 = 가용 현금
+  4. 매수가 가용을 넘으면: ① 비율 k로 축소(내림) ② 축소 후 100만 원 미만은 제외 ③ 남은 돈으로 **부족 비중이 가장 큰 종목부터 1주씩** (동률이면 종목코드 순)
+- 금액은 모두 원 단위 정수, 수수료 반올림은 `Decimal` ROUND_HALF_UP. 부동소수 오차로 결과가 바뀌지 않게.
+
+**확인 (첫 실행)**
+```bash
+uv run python -m rebal.cli run all
+```
+
+**막힌 점 ①: FUND-B가 C1 한도에 걸림**
+- 첫 데이터에서 FUND-B의 "거래하지 않는 종목"들이 10.4%였다. 현금 부족 장면을 만들려고 다른 종목을 과다 보유로 설정했는데, 1%p 미만 이탈이라 거래 대상이 아니면서 10% 한도는 넘는 상태가 된 것.
+- FUND-B는 "정상인데 현금만 부족한" 시연용이라, 11종목 × 목표 8.6%, 현재 9.45%(이탈 0.85%p, 한도 미만)로 재설계.
+- 결과: 매수를 비율 0.6034로 축소, 결제일 현금 25,021,488원 vs 버퍼 25,000,000원 — 남은 돈으로 1주도 더 살 수 없을 때까지 배정됨.
+
+---
+
+### 4. 한도 점검과 검증 (`rebal/compliance.py`, `rebal/validate.py`)
+
+**한 일**
+- `compliance.py`: C1 단일종목 ≤ 10%(block), C2 회전율 ≤ 30%(warn), C3 매매금지 종목(block). 수치·심각도는 `config/constraints.yaml`.
+  보고용 csv(`compliance_report.csv`: 기준일·펀드·규칙·값·한도·판정)도 남긴다 — 공고 ④ "보고 데이터 작성·검증"과 연결.
+- `validate.py`: V1 보유 초과 매도, V2 수량 단위, V3 결제일 현금 ≥ 버퍼, V4 금액·비용 재계산, V5 NAV 보존, V6 이탈 방향.
+  **V4·V5는 엔진 함수를 import하지 않고 따로 계산** — 엔진에 버그가 있으면 같은 버그를 공유하지 않는 코드가 잡게 하려고.
+- 효과 지표 M1(이탈 종목 수 전→후), M2(Σ|drift|), M3(예상 비용).
+
+**왜 V1을 바꿨나**: 원안의 "비중 합계 = 1.0"은 현금을 포함하면 항상 참이라 아무것도 못 잡는다.
+
+---
+
+### 5. run 저장소와 실행 로그 (`rebal/runs.py`, `rebal/audit.py`)
+
+**한 일**
+- `compute_rebalance`가 결과를 `outputs/2026-12-10/20261210_FUND-B_01/`에 저장하고 **run_id만** 돌려준다.
+  `run.json`에는 입력 파일 sha256, constraints 스냅숏, 코드 버전(git commit)을 기록.
+- 이후 단계(`check_compliance(run_id)` 등)는 저장된 결과를 읽는다. 설정도 **계산 당시 스냅숏**을 쓴다.
+- `audit.jsonl`: 모든 도구 호출의 시각, 도구, 호출 주체(agent / human-cli / script), 입력, 결과 요약.
+
+**왜**: 에이전트(LLM)가 주문 표를 다음 도구로 옮겨 적다가 숫자를 바꿀 위험을 구조적으로 없앤다. 또 "이 주문을 누가, 어떤 데이터로, 누가 승인했나"를 run_id 하나로 추적.
+
+---
+
+### 6. 주문지·메일 초안·LLM (`rebal/orders.py`, `rebal/drafts.py`, `rebal/llm.py`)
+
+**한 일**
+- 주문지 xlsx: 시트 `주문`(증권사 양식 컬럼명은 `config/brokers.yaml` 매핑), `요약`, `한도점검`, `검증`, `전후비중`.
+- 메일 .eml: 표준 라이브러리 `email`로 생성, 주문지 첨부, `X-Rebal-Status: DRAFT`. Date·Message-ID 고정(같은 입력 → 같은 파일).
+- 문장 생성 흐름 (`drafts.write_sentences`):
+  1. 코드가 허용 사실(facts)을 만든다: `{fund_id}`, `{n_orders}`, `{total_buy_krw}` …
+  2. Claude에게 "숫자는 placeholder로만"이라고 지시, 응답은 Pydantic 스키마(greeting/summary/requests)로 받는다.
+  3. 코드가 placeholder를 채운다.
+  4. 렌더링된 문장에서 숫자를 모두 뽑아(`1.2억` → 120,000,000, `120만` → 1,200,000) 허용 집합에 없으면 반려 → 사유를 붙여 재생성 (최대 2회).
+  5. 그래도 실패하거나 API를 못 쓰면 템플릿 문장.
+- `llm.py`: 기본 모델 `claude-opus-5-5`, `effort: low`(짧은 문장이라). 거절(refusal) 시 서버가 다른 모델로 재시도하는 `fallbacks="default"`를 켠다 (beta). 인증·네트워크·API 오류는 종류별로 잡아 템플릿 경로로.
+
+**막힌 점 ②: 한글에 붙은 숫자를 놓침**
+- 숫자 추출 정규식의 앞쪽 조건을 `(?<![\w.])`로 썼더니, 파이썬에서 한글도 `\w`라서 `총3억원`의 `3`을 숫자로 인식하지 못했다 → LLM이 숫자를 몰래 넣을 구멍.
+- `(?<![A-Za-z0-9.])`로 수정하고 테스트(`test_number_attached_to_korean_is_caught`) 추가.
+
+---
+
+### 7. 승인 게이트 (`rebal/approval.py`, `.claude/settings.json`, `.claude/hooks/guard_approval.py`)
+
+**한 일**
+- 상태: `pending_review → approved | rejected`, 승인 후 파일이 바뀌면 `invalidated`.
+- 승인은 사람만: `uv run python -m rebal.approval approve <run_id> --by 이름`. 승인 시 주문지·메일 sha256 기록.
+- `export_approved`: 해시를 다시 계산해 같을 때만 `outbox/`로 복사.
+- 이중 방어: ① `.claude/settings.json`의 deny 규칙 ② PreToolUse hook이 승인 CLI의 approve/reject, `approval.json`·`outbox/` 수정을 종료 코드 2로 차단.
+
+**확인 — hook이 개발 중인 나(Claude Code)도 막았다**
+- hook을 테스트하려고 `echo '{"command":"...rebal.approval approve..."}' | python3 guard_approval.py` 를 실행했더니,
+  그 명령 문자열 자체가 패턴에 걸려 **hook이 내 Bash 명령을 차단**했다. 의도대로 동작한다는 증거.
+- 그래서 hook 테스트는 pytest 안에서 subprocess로 실행한다 (`tests/test_approval.py::test_guard_hook`).
+
+**막힌 점 ③**: hook 정규식 `(>|sed\s+-i|...)\b`에서 `>` 뒤에 단어 경계 `\b`가 요구되어 `echo '{}' > approval.json`을 못 막았다. 단어 경계를 명령어 이름에만 붙이도록 수정.
+
+---
+
+### 8. MCP 서버와 Claude Code 연결 (`rebal_mcp/server.py`, `.mcp.json`, 스킬)
+
+**한 일**
+- `MCPServer`로 도구 9개 노출: read_portfolio, compute_rebalance, check_compliance, validate_orders, write_order_sheet, draft_order_email, get_run_status, export_approved, get_audit_log. **approve 도구는 일부러 없다.**
+- `write_order_sheet`는 내부에서 한도·검증을 **다시 실행** — 에이전트가 앞 단계를 건너뛰어도 주문지가 안 나온다.
+- `.mcp.json`(프로젝트 범위 등록, 저장소에 포함) + `.claude/settings.json`의 `enabledMcpjsonServers`.
+- `.claude/skills/fund-rebalancing/SKILL.md`: 도구 호출 순서, 보고 형식, 우회 금지 규칙.
+- `CLAUDE.md`: 숫자·승인·우회 금지 공통 규칙.
+
+**확인**
+```bash
+uv run python scripts/mcp_smoke.py   # 서버를 stdio로 띄워 도구 목록과 read_portfolio 호출 확인
+```
+
+---
+
+### 9. 테스트 (`tests/`)
+
+처음 실행에서 47개 중 4개 실패:
+| 실패 | 원인 | 조치 |
+|---|---|---|
+| 목표와 같은 펀드에서 ZeroDivisionError | **엔진 버그.** 현금 0이면 가용 현금이 음수(0 − 버퍼)인데, 매수 희망이 없어도 "필요 0 > 가용 −x"가 참이 되어 축소 단계에 들어가 0으로 나눔 | `if want and need > available` 로 수정, 회귀 테스트 추가 |
+| 잉여 배정 순서 테스트 | 테스트 설계 오류 (매도 대금이 생겨 축소가 일어나지 않는 구조) | 매도 없이 현금만 부족한 경우로 다시 설계: 60→59, 40→39 축소 후 남은 돈 1주는 동률이라 종목코드 순으로 000001 |
+| hook `>` 리다이렉트 | 7번 막힌 점 ③ | 정규식 수정 |
+
+최종: `uv run pytest -q` → 48 passed.
+
+---
+
+### 10. 한도 경계값 문제 (FUND-C)
+
+**발견**: FUND-C를 "068440 한 종목만 12%로 잘못 입력"으로 만들었는데, C1 위반 목록에 10%로 잡아 둔 다른 종목들도 `0.100001`로 같이 나왔다.
+**원인**: 매매 비용만큼 NAV가 줄어, 거래하지 않은 종목의 비중이 아주 조금 올라간다. 한도에 딱 붙어 있던 종목이 넘어가 버림.
+**조치**: 시연 데이터의 나머지 종목을 9.5%로 낮추고, "C1 위반은 068440 하나뿐"을 테스트로 고정.
+**면접 포인트**: 실무에서는 법정 한도보다 낮은 **내부 경고선**(예: 9.5%)을 두는 이유를 데이터로 보여 줄 수 있다. → 2단계에서 `warn_limit` 추가 검토.
+
+---
+
+### 지금 상태에서 따라 해 보기
+
+```bash
+bash scripts/reset_demo.sh
+uv run python -m rebal.cli run all
+open outputs/2026-12-10/20261210_FUND-B_01/order_sheet.xlsx
+cat  outputs/2026-12-10/20261210_FUND-B_01/order_email.md
+uv run python -m rebal.approval status 20261210_FUND-B_01
+uv run python -m rebal.approval approve 20261210_FUND-B_01 --by 본인이름    # 사람이 직접
+cat  outputs/2026-12-10/audit.jsonl
+uv run pytest -q
+```
+
+### 남은 확인 / 다음 할 일
+- [ ] **실제 Claude API 호출 확인**: `.env`에 키를 넣고 `uv run python -m rebal.cli run FUND-B` → `draft_meta.json`의 `source`가 `llm`인지, 반려 횟수.
+- [ ] **Claude Code에서 MCP·스킬 시연**: 새 세션을 프로젝트 루트에서 열고 "FUND-B 리밸런싱해줘" / "FUND-C 리밸런싱해줘" / "승인까지 해줘".
+- [ ] 시연 녹화(GIF), README에 첨부.
+- [ ] 2단계: 회신 메일(.eml) 처리, 체결 대조, C4, 내부 경고선.
