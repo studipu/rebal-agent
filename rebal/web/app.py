@@ -55,7 +55,7 @@ def _run_or_404(run_id: str) -> dict:
     try:
         return runs.read_meta(run_id)
     except FileNotFoundError:
-        raise HTTPException(404, f"run 이 없습니다: {run_id}")
+        raise HTTPException(404, f"run 이 없습니다: {run_id}") from None
 
 
 def _read_csv(p: Path) -> list[dict]:
@@ -74,9 +74,9 @@ def _call(fn, *args, **kwargs) -> dict:
     try:
         return fn(*args, actor=ACTOR, **kwargs)
     except (FileNotFoundError, KeyError, ValueError, AdapterError) as e:
-        raise HTTPException(400, str(e))
+        raise HTTPException(400, str(e)) from e
     except Exception as e:  # DART 오류 등. 화면에 원인을 보여 준다
-        raise HTTPException(502, f"{type(e).__name__}: {e}")
+        raise HTTPException(502, f"{type(e).__name__}: {e}") from e
 
 
 def _summary(meta: dict) -> dict:

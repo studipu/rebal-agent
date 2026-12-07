@@ -1,0 +1,30 @@
+# 코드를 올릴 때마다(push, PR) 자동으로 검사한다.
+# 지금은 파이썬(린트 + 테스트)만. 풀스택 단계가 진행되면 DB·프론트·도커·E2E 작업을 추가한다 (docs/fullstack_design.md 11장).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      REBAL_LLM_DISABLED: "1"   # CI 에서는 Claude API 를 부르지 않는다 (테스트는 가짜 함수 사용)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - name: 패키지 설치
+        run: uv sync --locked
+      - name: 린트 (ruff)
+        run: uvx ruff check .
+      - name: 테스트 (pytest)
+        run: uv run pytest -q

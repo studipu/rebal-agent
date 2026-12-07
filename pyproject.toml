@@ -31,3 +31,20 @@ include = ["rebal*", "rebal_mcp*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 130
+target-version = "py312"
+extend-exclude = ["scripts/schedule"]
+
+[tool.ruff.lint]
+# E/F: 기본 오류, I: import 정렬, B: 흔한 버그 패턴, UP: 최신 문법
+select = ["E", "F", "I", "B", "UP"]
+# B008: FastAPI 의 Depends(...) 기본값 관례와 충돌
+ignore = ["B008", "B905"]  # B905: zip strict 는 이 코드에서 길이가 항상 같아 소음
+
+[tool.ruff.lint.per-file-ignores]
+# 에이전트에게 보여 주는 도구 설명·LLM 프롬프트·테스트 fixture 는 한 줄 문장이 읽기 쉽다
+"rebal_mcp/server.py" = ["E501"]
+"rebal/rebalancing/email_draft.py" = ["E501"]
+"tests/*" = ["E501"]
