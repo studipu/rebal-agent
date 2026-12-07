@@ -277,9 +277,13 @@ def test_rejected_briefing_disclosures_come_back(dhome):
 
 
 def test_old_seen_format_still_read(dhome):
-    """예전 형식(접수번호 목록) 파일도 읽는다."""
-    service._seen_path().write_text(json.dumps([OLD]), encoding="utf-8")
+    """F1 이전 파일(예전 형식: 접수번호 목록)이 남아 있으면 처음 읽을 때 DB 로 옮기고 파일 이름을 바꾼다."""
+    f = service._seen_path()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps([OLD]), encoding="utf-8")
     assert service.load_seen() == {OLD}
+    assert not f.exists() and f.with_suffix(".json.imported").exists()
+    assert service.load_seen() == {OLD}  # 두 번째부터는 DB 에서
 
 
 def test_reanalysis_records_rules_actually_used(dhome):

@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 
 from ..core import approval, paths, runs
 from ..core.service_base import Refused, audited
+from ..db import repo
 from . import briefing, classify, dart, extract
 
 KST = ZoneInfo("Asia/Seoul")
@@ -22,16 +23,25 @@ def today_kst() -> date:
 
 
 def _seen_path():
+    """예전 저장 위치 (F1 이전). 남아 있으면 처음 읽을 때 DB 로 옮긴다."""
     return paths.root() / "state" / "dart_seen.json"
 
 
-def _read_seen() -> dict[str, str | None]:
-    """{접수번호: 브리핑 run_id}. 예전 형식(접수번호 목록)은 run 없이 본 것으로 읽는다."""
+def _import_legacy_seen() -> None:
     f = _seen_path()
     if not f.exists():
-        return {}
+        return
     data = json.loads(f.read_text(encoding="utf-8"))
-    return {no: None for no in data} if isinstance(data, list) else data
+    items = {no: None for no in data} if isinstance(data, list) else data
+    have = repo.seen_items()
+    repo.mark_seen({no: rid for no, rid in items.items() if no not in have})
+    f.rename(f.with_suffix(".json.imported"))
+
+
+def _read_seen() -> dict[str, str | None]:
+    """{접수번호: 브리핑 run_id} (DB disclosure_seen). run_id 가 없으면 run 없이 본 것."""
+    _import_legacy_seen()
+    return repo.seen_items()
 
 
 def load_seen() -> set[str]:
@@ -53,11 +63,8 @@ def load_seen() -> set[str]:
 
 
 def mark_seen(rcept_nos, run_id: str | None = None) -> None:
-    f = _seen_path()
-    f.parent.mkdir(parents=True, exist_ok=True)
-    data = _read_seen()
-    data.update({no: run_id for no in rcept_nos})
-    f.write_text(json.dumps(dict(sorted(data.items())), ensure_ascii=False, indent=1), encoding="utf-8")
+    _import_legacy_seen()
+    repo.mark_seen({no: run_id for no in rcept_nos})
 
 
 def live_client():
