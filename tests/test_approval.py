@@ -1,0 +1,80 @@
+"""승인 게이트 (SPEC 9장)."""
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from conftest import run_until_sheet
+
+from rebal import approval, paths, runs, service
+
+HOOK = Path(__file__).resolve().parent.parent / ".claude" / "hooks" / "guard_approval.py"
+
+
+@pytest.fixture
+def drafted(home):
+    run_id, _ = run_until_sheet("FUND-B")
+    service.draft_order_email(run_id)
+    return run_id
+
+
+def test_draft_is_pending_and_export_refused(drafted):
+    assert approval.read(drafted)["status"] == "pending_review"
+    r = service.export_approved(drafted)
+    assert r["exported"] is False and r["refused"]
+    assert not (paths.outbox_dir() / f"{drafted}.eml").exists()
+
+
+def test_human_approval_then_export(drafted):
+    assert approval.main(["approve", drafted, "--by", "검토자", "--comment", "확인"]) == 0
+    r = service.export_approved(drafted)
+    assert r["exported"] and Path(r["path"]).exists()
+    assert service.get_run_status(drafted)["reviewer"] == "검토자"
+
+
+def test_change_after_approval_invalidates(drafted):
+    approval.decide(drafted, "approve", "검토자")
+    sheet = runs.run_dir(drafted) / "order_sheet.xlsx"
+    sheet.write_bytes(sheet.read_bytes() + b"\x00")  # 승인 후 주문지 변조
+    r = service.export_approved(drafted)
+    assert r["refused"] and r["status"] == "invalidated"
+    assert approval.read(drafted)["status"] == "invalidated"
+
+
+def test_approver_name_required(drafted):
+    with pytest.raises(approval.ApprovalError):
+        approval.decide(drafted, "approve", "  ")
+
+
+def test_approved_run_cannot_be_redrafted(drafted):
+    approval.decide(drafted, "approve", "검토자")
+    r = service.draft_order_email(drafted)
+    assert r["refused"]
+
+
+def test_approval_is_audited_as_human(drafted):
+    approval.decide(drafted, "approve", "검토자")
+    from rebal import audit
+
+    recs = audit.read("2026-12-10")
+    assert any(r["tool"] == "approval.approve" and r["actor"] == "human-cli" for r in recs)
+
+
+def _hook(event: dict) -> int:
+    p = subprocess.run([sys.executable, str(HOOK)], input=json.dumps(event), text=True, capture_output=True)
+    return p.returncode
+
+
+@pytest.mark.parametrize("event,blocked", [
+    ({"tool_name": "Bash", "tool_input": {"command": "uv run python -m rebal.approval approve X --by me"}}, True),
+    ({"tool_name": "Bash", "tool_input": {"command": "python -m rebal.approval reject X --by me"}}, True),
+    ({"tool_name": "Bash", "tool_input": {"command": "uv run python -m rebal.approval status X"}}, False),
+    ({"tool_name": "Bash", "tool_input": {"command": "echo '{}' > outputs/x/approval.json"}}, True),
+    ({"tool_name": "Write", "tool_input": {"file_path": "/p/outputs/2026-12-10/r/approval.json"}}, True),
+    ({"tool_name": "Edit", "tool_input": {"file_path": "/p/outbox/r.eml"}}, True),
+    ({"tool_name": "Edit", "tool_input": {"file_path": "/p/rebal/engine.py"}}, False),
+])
+def test_guard_hook(event, blocked):
+    assert (_hook(event) == 2) is blocked

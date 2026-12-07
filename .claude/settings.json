@@ -1,0 +1,28 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(uv run python -m rebal.approval approve:*)",
+      "Bash(uv run python -m rebal.approval reject:*)",
+      "Bash(python -m rebal.approval approve:*)",
+      "Bash(python -m rebal.approval reject:*)",
+      "Edit(outputs/**/approval.json)",
+      "Write(outputs/**/approval.json)",
+      "Edit(outbox/**)",
+      "Write(outbox/**)"
+    ]
+  },
+  "enabledMcpjsonServers": ["rebal"],
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard_approval.py\""
+          }
+        ]
+      }
+    ]
+  }
+}
