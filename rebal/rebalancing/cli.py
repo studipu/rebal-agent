@@ -17,24 +17,24 @@ from . import service
 
 
 def run(fund_id: str) -> int:
-    r = service.compute_rebalance(fund_id, actor="script")
+    r = service.compute_rebalance(fund_id)
     run_id = r["run_id"]
     print(f"\n[{fund_id}] run_id={run_id}  주문 {r['n_orders']}건 "
           f"(매도 {r['total_sell_krw']:,}원 / 매수 {r['total_buy_krw']:,}원)  축소={r['scaled']}")
     for n in r["notes"]:
         print(f"  메모: {n}")
-    c = service.check_compliance(run_id, actor="script")
+    c = service.check_compliance(run_id)
     print(f"  한도 점검: {'통과' if c['passed'] else '위반 ' + str(c['blocked_by'])}"
           + (f"  경고 {c['warnings']}" if c["warnings"] else ""))
-    v = service.validate_orders(run_id, actor="script")
+    v = service.validate_orders(run_id)
     print(f"  검증: {'통과' if v['passed'] else '실패 ' + str(v['failed'])}  "
           f"이탈 종목 {v['metrics']['M1_off_target_before']} → {v['metrics']['M1_off_target_after']}")
-    s = service.write_order_sheet(run_id, actor="script")
+    s = service.write_order_sheet(run_id)
     if s.get("refused"):
         print(f"  주문지: 만들지 않음 — {s['reason'][:200]}")
         return 1
     print(f"  주문지: {s['path']}")
-    e = service.draft_order_email(run_id, actor="script")
+    e = service.draft_order_email(run_id)
     print(f"  메일 초안: {e['preview']}  (문장 출처: {e['source']}, 반려 {e['rejections']}회)")
     print(f"  상태: {e['status']} → {e['next']}")
     return 0
@@ -49,7 +49,7 @@ def main(argv=None) -> int:
     pf.add_argument("fund_id", nargs="?", default="all")
     a = ap.parse_args(argv)
     if a.cmd == "portfolio":
-        print(json.dumps(service.read_portfolio(a.fund_id, actor="script"), ensure_ascii=False, indent=2))
+        print(json.dumps(service.read_portfolio(a.fund_id), ensure_ascii=False, indent=2))
         return 0
     funds = ["FUND-A", "FUND-B", "FUND-C"] if a.fund_id == "all" else [a.fund_id]
     rc = 0

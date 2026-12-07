@@ -3,7 +3,6 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="rebal-token" content="__REBAL_TOKEN__">
   <title>rebal 결재 데스크</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -12,7 +11,10 @@
 </head>
 <body>
   <a class="skip" href="#main">본문으로 건너뛰기</a>
-  <div class="shell">
+  <!-- 로그인 화면. 로그인 전에는 이것만 보이고, 로그인하면 숨긴다 (내용은 app.js 가 채움). -->
+  <div class="login-wrap" id="login" hidden></div>
+  <!-- 업무 화면. 로그인을 확인하기 전에는 숨겨 둔다 (잠깐이라도 빈 화면이 보이지 않게). -->
+  <div class="shell" id="shell" hidden>
     <header class="side">
       <a class="brand" href="#/">
         <span class="brand-mark" aria-hidden="true">결</span>
@@ -26,6 +28,8 @@
           <li><a href="#/log" data-nav="log">실행 기록</a></li>
         </ul>
       </nav>
+      <!-- 로그인한 사람: 이름, 역할, 로그아웃 버튼 (app.js 의 renderWhoami 가 채움) -->
+      <div class="whoami" id="whoami" aria-label="로그인한 사용자"></div>
       <dl class="conn" id="conn" aria-label="연결 상태"></dl>
     </header>
     <main id="main" tabindex="-1"></main>

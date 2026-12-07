@@ -19,8 +19,17 @@ def _jsonable(obj):
 
 
 def log(asof: date | str | None, tool: str, actor: str, inputs: dict, result: dict) -> None:
+    """한 줄 기록. 지금 요청한 주체(로그인 사용자·서비스 계정)가 있으면 그 사용자 ID 도 함께 남긴다.
+
+    에이전트가 토큰으로 호출했다면 그 토큰의 책임자(on_behalf_of)도 남긴다.
+    이 기록이 "이 run 에 누가 손댔나"(4-eyes)의 근거가 된다.
+    """
+    from ..auth.principal import current
+
+    p = current()
     repo.add_audit(datetime.now().replace(microsecond=0), paths.parse_asof(asof), tool, actor,
-                   _jsonable(inputs), _jsonable(result))
+                   _jsonable(inputs), _jsonable(result), actor_id=p.user_id if p else None,
+                   on_behalf_of_id=p.on_behalf_of_id if p else None)
 
 
 def read(asof: date | str | None) -> list[dict]:

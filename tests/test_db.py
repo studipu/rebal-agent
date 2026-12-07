@@ -44,6 +44,52 @@ def test_migration_up_down_up(tmp_path):
     assert TABLES <= set(inspect(eng).get_table_names())
 
 
+def _drift(eng) -> list:
+    """`alembic check` 와 같은 비교: 모델(Base.metadata)과 실제 DB 구조의 차이 목록. 비어 있어야 정상."""
+    from alembic.autogenerate import compare_metadata
+    from alembic.migration import MigrationContext
+
+    from rebal.db.models import Base
+
+    with eng.connect() as conn:
+        return compare_metadata(MigrationContext.configure(conn), Base.metadata)
+
+
+def test_f1_sqlite_unnamed_unique_gets_named(tmp_path):
+    """F1 때 만든 SQLite 는 run_steps 의 (run_id, step) 유니크 제약에 이름이 없다.
+    0002 가 그 제약에 모델과 같은 이름을 붙여, 업그레이드 후 `alembic check` 가 깨끗해야 한다.
+    (자기 SQLite 파일만 쓰므로 REBAL_DATABASE_URL 이 PostgreSQL 이어도 그대로 돈다)"""
+    url = f"sqlite:///{tmp_path / 'f1.db'}"
+    eng = _alembic(url, "upgrade", "0001")
+    # F1 시절 모양으로 되돌린다: 이름 없는 UNIQUE (0001 은 이제 이름을 붙이므로 표를 다시 만든다)
+    with eng.begin() as conn:
+        conn.exec_driver_sql("DROP INDEX ix_run_steps_run_id")
+        conn.exec_driver_sql("DROP TABLE run_steps")
+        conn.exec_driver_sql(
+            "CREATE TABLE run_steps (id INTEGER NOT NULL, run_id VARCHAR(64) NOT NULL, step VARCHAR(32) NOT NULL,"
+            " seq INTEGER NOT NULL, value JSON NOT NULL, updated_at DATETIME NOT NULL, PRIMARY KEY (id),"
+            " FOREIGN KEY(run_id) REFERENCES runs (run_id) ON DELETE CASCADE, UNIQUE (run_id, step))")
+        conn.exec_driver_sql("CREATE INDEX ix_run_steps_run_id ON run_steps (run_id)")
+        conn.exec_driver_sql("INSERT INTO runs (run_id, kind, asof, subject, created_at, code_version, meta)"
+                             " VALUES ('20261210_FUND-B_01', 'rebalancing', '2026-12-10', 'FUND-B',"
+                             " '2026-12-10 09:00:00', 'x', '{}')")
+        conn.exec_driver_sql("INSERT INTO run_steps (run_id, step, seq, value, updated_at)"
+                             " VALUES ('20261210_FUND-B_01', 'computed', 0, '{}', '2026-12-10 09:00:00')")
+    assert [u["name"] for u in inspect(eng).get_unique_constraints("run_steps")] == [None]
+
+    eng = _alembic(url, "upgrade", "head")
+    uqs = inspect(eng).get_unique_constraints("run_steps")
+    assert [(u["name"], u["column_names"]) for u in uqs] == [("run_steps_run_id_step_key", ["run_id", "step"])]
+    assert _drift(eng) == []
+    with eng.connect() as conn:  # 표를 새로 만들며 옮겨 담았어도 데이터는 그대로
+        assert conn.exec_driver_sql("SELECT step FROM run_steps").scalars().all() == ["computed"]
+
+
+def test_fresh_sqlite_has_no_drift(tmp_path):
+    eng = _alembic(f"sqlite:///{tmp_path / 'n.db'}", "upgrade", "head")
+    assert _drift(eng) == []
+
+
 def test_run_and_steps_are_rows(home):
     r = service.compute_rebalance("FUND-B")
     service.check_compliance(r["run_id"])
@@ -77,8 +123,8 @@ def test_transaction_rolls_back_on_error(home):
     assert repo.get_run("20261210_X_01") is None
 
 
-def test_approval_history_is_append_only(home, drafted):
-    approval.decide(drafted, "approve", "검토자", "확인")
+def test_approval_history_is_append_only(home, drafted, users):
+    approval.decide(drafted, "approve", users["approver"], "확인")
     with session.session_scope() as s:
         events = [e.event for e in s.scalars(select(ApprovalEvent).where(ApprovalEvent.run_id == drafted)
                                              .order_by(ApprovalEvent.id))]

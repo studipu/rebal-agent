@@ -24,7 +24,7 @@ rebal/
 | LLM은 문장만 쓴다 | Claude는 `{total_buy_krw}`, `{fig_3}` 같은 placeholder로만 숫자를 언급하고 코드가 채움. 렌더링 후 숫자 대조로 없는 숫자가 있으면 반려·재생성(최대 2회), 실패·API 장애 시 템플릿 (`core/drafts.py`) |
 | 판단 기준은 설정 파일에 | 한도 `config/constraints.yaml`, 공시 중요도 `config/disclosure_rules.yaml`, 관심 종목 `config/watchlist.yaml`. LLM은 규칙에 안 걸린 공시의 **범주 라벨만** 고르고 중요도는 규칙이 정함 |
 | 에이전트는 데이터를 옮기지 않는다 | MCP 도구 사이에는 `run_id`만 오가고 결과는 run 폴더에 저장 |
-| 외부로 나가는 단계는 사람이 승인 | MCP에 승인 도구 없음 + `.claude/settings.json` deny + PreToolUse hook. 승인 시 파일 해시 기록, 이후 변경되면 내보내기 거부 |
+| 외부로 나가는 단계는 사람이 승인 | **서버 권한**: 로그인한 사람만, 승인자 역할만, 서비스 계정(에이전트·스크립트)은 결재 불가, 문서 작성·수정에 참여한 사람은 결재 불가(4-eyes). 보조로 MCP 에 승인 도구 없음 + `.claude/settings.json` deny + PreToolUse hook. 승인 시 파일 해시 기록, 이후 변경되면 내보내기 거부 |
 | 추적·재현 가능 | DB(`runs`)에 입력 해시·설정 스냅숏·코드 버전, 모든 도구 호출은 `audit_events` 테이블, DART 원본 응답은 `raw/`에 저장해 네트워크 없이 재분석 |
 
 ## 실행
@@ -40,7 +40,7 @@ uv run pytest -q            # 테스트 (네트워크·API 키 없이 동작)
 ### 기능 1: 리밸런싱
 
 ```bash
-bash scripts/reset_demo.sh               # 가상 데이터 생성 (기준일 2026-12-10 고정)
+bash scripts/reset_demo.sh               # 가상 데이터 생성 (기준일 2026-12-10 고정) + 시연 계정
 uv run python -m rebal.cli run all
 ```
 
@@ -64,8 +64,19 @@ uv run python -m rebal.cli brief --date 2026-12-07 --lookback 3
 ### 웹 화면 (결재 데스크)
 
 ```bash
-uv run python -m rebal.web          # http://127.0.0.1:8765 이 브라우저로 열린다
+uv run python -m rebal.auth seed-demo     # 가상 시연 계정 5개 (처음 한 번, reset_demo.sh 도 만들어 줌)
+uv run python -m rebal.web                # http://127.0.0.1:8765 이 브라우저로 열린다
 ```
+
+로그인이 필요합니다. 시연 계정 비밀번호는 `state/demo_credentials.txt`(권한 600, git 에 안 올라감)에 있습니다.
+
+| 계정 | 역할 | 할 수 있는 일 |
+|---|---|---|
+| 김준비 `junbi@demo.local` | 작성자 | 실행(초안 만들기), 내보내기 |
+| 이승인 `seungin@demo.local`, 박검토 `geomto@demo.local` | 승인자 | 실행, **결재**, 내보내기 |
+| 최열람 `yeollam@demo.local` | 열람자 | 보기만 |
+| 정관리 `admin@demo.local` | 관리자 | 계정 관리 (결재 권한 없음) |
+
 
 자세한 사용법: `docs/web_guide.md`
 
@@ -77,8 +88,9 @@ uv run python -m rebal.web          # http://127.0.0.1:8765 이 브라우저로 
 | 문서 상세 | 결재 대상 **원문 그대로**(브리핑 markdown, 주문 메일) + 결재란(승인 시 도장) + 결재 기록·파일 지문 |
 | 실행 기록 | DB 실행 기록(`audit_events`). 에이전트·스크립트·사람(터미널/화면) 구분 |
 
-- 이 컴퓨터에서만 열린다. 상태를 바꾸는 요청은 서버 시작 때 만든 토큰과 Origin을 확인한다 (다른 사이트의 몰래 요청 차단).
-- 화면에서 한 승인은 실행 기록에 `human-web`으로 남는다. 에이전트는 MCP에 승인 도구가 없고, hook이 이 서버의 결재 주소 호출과 승인 함수 직접 호출을 막는다.
+- 이 컴퓨터에서만 열린다 (127.0.0.1·localhost 주소만 받음). 로그인 세션 쿠키(HttpOnly) + 세션별 CSRF 토큰 + Origin 검사로 다른 사이트의 몰래 요청을 막는다. `uvicorn` 으로 직접 띄우면 허용할 포트를 모르니 `python -m rebal.web --port N` 을 쓴다.
+- 결재할 수 없는 사람에게는 버튼 대신 이유가 보인다. 막는 것은 서버이고 화면은 안내다.
+- 화면에서 한 승인은 실행 기록에 `human-web` + 이름으로 남는다. 거절된 시도도 남는다.
 
 ### Claude Code에서
 
@@ -93,22 +105,27 @@ uv run python -m rebal.web          # http://127.0.0.1:8765 이 브라우저로 
 
 ```bash
 uv run python -m rebal.approval status  <run_id>
-uv run python -m rebal.approval approve <run_id> --by 홍길동 --comment "확인"
+uv run python -m rebal.approval approve <run_id> --email seungin@demo.local --comment "확인"   # 비밀번호를 묻는다
 ```
 
-## 테스트가 확인하는 것 (`tests/`, 111개, CI 에서 SQLite·PostgreSQL 둘 다)
+계정 관리(사람·관리자만): `uv run python -m rebal.auth users | create-user | set-password | deactivate-user | create-token --owner <이메일> | tokens | revoke-token`.
+에이전트에게는 책임자(owner)가 있는 토큰을 `.env` 의 `REBAL_AGENT_TOKEN` 으로 준다. 토큰이 없으면 시연용 기본 에이전트 계정으로 동작하고, 그 초안에는 "누가 시켰는지 기록 없음" 경고가 붙는다.
+
+## 테스트가 확인하는 것 (`tests/`, CI 에서 SQLite·PostgreSQL 둘 다)
 
 - 리밸런싱: 원본 파일 함정(cp949, `A001230`, 앞자리 0), 현금 부족 시 축소·잉여 배정 순서, 한도·검증 실패 시 주문지 없음, 에이전트가 점검을 건너뛰어도 차단
 - 공시: DART 상태 코드(013 빈 결과, 020·010 오류), 페이지 넘김, 이미 본 공시 제외, 규칙 분류·정정 접두어, 미분류만 LLM·범주 밖 답은 other, 희석률 손 계산 비교, 저장된 원본으로 네트워크 없이 재분석
 - 문장: 표에 없는 숫자(`약 2.4억`, `30% 하락`) 반려 → 재생성 → 템플릿, 없는 placeholder 반려, API 키 없을 때 템플릿
 - 승인: 승인 전 내보내기 거부, 승인 후 파일 변조 시 invalidated, hook이 승인 CLI·결재 기록(DB) 직접 수정·DB 초기화·웹 결재 주소 호출 차단
 - DB: 마이그레이션 올리기·되돌리기, 트랜잭션 롤백, 결재 이력은 추가만, 예전 파일 기록 이전(원본 파일은 안 고침, 두 번 실행해도 중복 없음)
-- 웹: 토큰 없는 요청·다른 사이트 Origin 거부, 차단된 펀드는 승인 불가, 내려받기는 정해진 파일만, 화면 승인은 human-web으로 기록
+- 인증·권한: 비밀번호 해시, 세션 만료·로그아웃·비밀번호 변경 시 폐기, 토큰 발급·폐기·책임자 필수, 역할 × 행위 권한표, 서비스 계정 결재 불가(함수를 직접 불러도), 4-eyes(작성·수정 참여자, 에이전트에게 시킨 사람), 동시 결재, 거절 시도 기록
+- 웹: 비로그인 401, CSRF·Origin·Host 검사, 열람자 실행·결재 403, 4-eyes 409, 에이전트 토큰은 실행만, 차단된 펀드는 승인 불가, 내려받기는 정해진 파일만
 
 ## 가정과 한계
 
 - 리밸런싱의 한도(단일종목 10%, 회전율 30%)와 거래세율은 가정입니다. 가격·종목·펀드는 가상이고 실제 OMS·증권사 양식은 반영하지 않았습니다.
 - 공시 분류 키워드는 직접 정한 규칙이고, 실제 DART 응답을 보고 보정했습니다 (`docs/DEVLOG.md` 14단계). 규칙에 없는 공시는 브리핑의 '미분류' 절에 제목이 그대로 나옵니다. 주요사항보고서 구조화 API는 유상증자·전환사채 두 개만 연결했습니다.
+- 같은 컴퓨터·같은 OS 사용자로 도는 에이전트는 파이썬으로 DB 를 직접 열 수 있어서, 서버 권한을 완전히 피하지 못하게 하려면 서버 분리가 필요합니다 (풀스택 단계 F4·F6).
 - 메일·브리핑은 발송·배포하지 않습니다. `outbox/`는 승인된 파일의 보관 위치일 뿐입니다.
 
 ## 문서

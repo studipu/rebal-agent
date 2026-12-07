@@ -23,16 +23,52 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 @pytest.fixture
 def home(tmp_path, monkeypatch):
+    """임시 프로젝트 폴더 + 빈 DB + 테스트 계정. 기본 실행 주체는 작성자(preparer)."""
     shutil.copytree(ROOT / "config", tmp_path / "config")
     monkeypatch.setenv("REBAL_HOME", str(tmp_path))
     monkeypatch.setenv("REBAL_LLM_DISABLED", "1")
     import make_data
 
     make_data.main([])
+    from rebal.auth.principal import set_process_principal
     from rebal.db import session
 
     session.reset_all()
-    return tmp_path
+    users = _make_users()
+    set_process_principal(users["preparer"])  # 별도 지정이 없으면 "작성자"가 실행한 것으로
+    yield tmp_path
+    set_process_principal(None)
+
+
+PASSWORD = "test-password-1234"  # 테스트 전용 (임시 DB 에만 존재)
+
+
+def _make_users() -> dict:
+    """테스트용 가상 계정: 작성자, 승인자 2명, 열람자, 관리자, 에이전트 서비스 계정."""
+    from rebal.auth import accounts
+
+    out = {}
+    for key, email, name, role in [("preparer", "prep@test.local", "작성자", "preparer"),
+                                   ("approver", "appr@test.local", "승인자", "approver"),
+                                   ("approver2", "appr2@test.local", "승인자2", "approver"),
+                                   ("viewer", "view@test.local", "열람자", "viewer"),
+                                   ("admin", "admin@test.local", "관리자", "admin")]:
+        out[key] = accounts.principal_of(accounts.create_user(email, name, role, PASSWORD))
+    out["agent"] = accounts.system_principal("agent")
+    return out
+
+
+@pytest.fixture
+def users(home) -> dict:
+    """역할별 Principal. home 이 만든 계정을 이메일로 다시 읽는다."""
+    from rebal.auth import accounts
+    from rebal.db import repo
+
+    out = {k: accounts.principal_of(repo.get_user_by_email(e)) for k, e in
+           [("preparer", "prep@test.local"), ("approver", "appr@test.local"), ("approver2", "appr2@test.local"),
+            ("viewer", "view@test.local"), ("admin", "admin@test.local")]}
+    out["agent"] = accounts.system_principal("agent")
+    return out
 
 
 @pytest.fixture

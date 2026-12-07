@@ -10,14 +10,17 @@
       "Edit(outputs/**/approval.json)",
       "Write(outputs/**/approval.json)",
       "Edit(outbox/**)",
-      "Write(outbox/**)"
+      "Write(outbox/**)",
+      "Read(state/demo_credentials.txt)",
+      "Edit(state/demo_credentials.txt)",
+      "Write(state/demo_credentials.txt)"
     ]
   },
   "enabledMcpjsonServers": ["rebal"],
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit",
+        "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit|Read|Grep|Glob",
         "hooks": [
           {
             "type": "command",

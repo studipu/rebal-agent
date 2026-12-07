@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import functools
 
+from ..auth import policy, principal
 from . import audit, runs
 
 
@@ -20,14 +21,26 @@ def brief(result: dict) -> dict:
     return {k: result[k] for k in BRIEF_KEYS if k in result}
 
 
-def audited(tool: str):
-    """도구 호출을 audit.jsonl 에 남긴다. Refused 는 {"refused": True, "reason": ...} 응답으로 바꾼다.
+# 도구 이름 → 행위(view/run/export). @audited 가 붙는 순간 채워진다.
+# approval.NOT_EDITING(문서를 바꾸지 않는 도구 목록)과 맞는지 테스트가 확인한다.
+TOOL_ACTIONS: dict[str, str] = {}
 
-    호출 시 actor= 로 호출 주체를 지정한다 (기본 agent).
+
+def audited(tool: str, action: str = "run"):
+    """업무 함수의 공통 입구: 권한 검사 → 실행 → 실행 기록.
+
+    - 권한: 지금 요청한 주체(auth.principal.current)가 action(view/run/export)을 할 수 있어야 한다.
+      없으면 거절을 기록하고 PermissionDenied 를 올린다 (웹은 403, MCP 는 오류 응답).
+    - Refused(한도 위반 등 업무 거절)는 {"refused": True, "reason": ...} 응답으로 바꾼다.
+    - actor= 로 호출 경로(human-web, script …)를 적을 수 있다. 생략하면 주체의 종류로 정한다.
     """
+    TOOL_ACTIONS[tool] = action
+
     def deco(fn):
         @functools.wraps(fn)
-        def wrapper(*args, actor: str = "agent", **kwargs):
+        def wrapper(*args, actor: str | None = None, **kwargs):
+            p = principal.current()
+            actor = actor or (p.actor_kind if p else "unknown")
             inputs = {**{f"arg{i}": a for i, a in enumerate(args)},
                       **{k: v for k, v in kwargs.items() if not callable(v)}}
             asof = kwargs.get("asof")
@@ -36,6 +49,10 @@ def audited(tool: str):
             if run_id:
                 inputs["run_id"] = run_id
                 asof = asof or runs.asof_of(run_id)
+            denied = policy.deny_reason(p, action)
+            if denied:
+                audit.log(asof, tool, actor, inputs, {"refused": True, "denied": True, "reason": denied})
+                raise policy.PermissionDenied(denied)
             try:
                 result = fn(*args, **kwargs)
             except Refused as e:

@@ -49,14 +49,17 @@ def new_run_id(asof: date, subject: str) -> str:
 
 
 def create(asof: date, subject: str, kind: str, meta: dict) -> tuple[str, Path]:
-    """새 run 을 DB 에 기록하고 산출 파일을 둘 폴더를 만든다."""
+    """새 run 을 DB 에 기록하고 산출 파일을 둘 폴더를 만든다. 지금 요청한 주체를 작성자로 남긴다 (F2)."""
+    from ..auth.principal import current
+
     run_id = new_run_id(asof, subject)
     d = run_dir(run_id)
     d.mkdir(parents=True, exist_ok=False)
     meta = dict(meta)
     steps = meta.pop("steps", {})
+    p = current()
     repo.create_run(run_id, kind, asof, subject, datetime.now().replace(microsecond=0), paths.code_version(),
-                    meta, steps)
+                    meta, steps, created_by_id=p.user_id if p else None)
     return run_id, d
 
 

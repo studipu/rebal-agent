@@ -221,4 +221,5 @@ def draft_briefing(run_id: str, llm_fn=None) -> dict:
     runs.update_step(run_id, "briefing_draft", {"source": source, "rejections": dmeta["rejections"]})
     return {"run_id": run_id, "path": str(d / "briefing.md"), "title": title, "source": source,
             "rejections": dmeta["rejections"], "status": appr["status"],
-            "next": f"사람이 검토 후 승인: uv run python -m rebal.approval approve {run_id} --by <이름>"}
+            "next": f"승인자가 웹 화면에서 결재하거나 터미널에서: "
+                    f"uv run python -m rebal.approval approve {run_id} --email <승인자 이메일>"}

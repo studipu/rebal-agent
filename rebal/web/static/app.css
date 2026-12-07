@@ -70,6 +70,14 @@ a:hover { color: var(--navy-hover); }
   min-width: 22px; padding: 0 6px; border-radius: 11px;
   background: var(--ink); color: #fff; font-size: 12px; line-height: 22px; text-align: center;
 }
+/* 로그인한 사람: 사이드바 아래쪽. 이름은 문서 글꼴, 역할은 보조 글자 */
+.whoami { margin-top: auto; display: grid; gap: var(--s2); padding-top: var(--s4); border-top: 1px solid var(--rule); }
+.whoami:empty { display: none; }
+.who-text { display: grid; }
+.who-name { font: 600 15px/1.35 var(--doc); }
+.who-role { font-size: 13px; color: var(--ink-2); }
+.whoami .btn { justify-self: start; }
+.whoami + .conn { margin-top: 0; }
 .conn { margin: auto 0 0; font-size: 13px; color: var(--ink-2); display: grid; gap: var(--s2); }
 .conn div { display: grid; gap: 0; }
 .conn dt { color: var(--ink-2); }
@@ -101,6 +109,9 @@ a.ledger-row:hover { background: #f6f7f6; }
 .ledger-row .title { font-weight: 600; }
 .ledger-row .facts { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); font-size: 13px; color: var(--ink-2); margin-top: 2px; }
 .ledger-row .facts b { font-weight: 500; color: var(--ink); }
+.ledger-row .row-warn { display: block; margin-top: 2px; font-size: 13px; font-weight: 500; color: var(--amber); }
+.ledger-row .row-reason { display: block; margin-top: 2px; font-size: 13px; color: var(--ink-2); }
+.section-note { margin: calc(-1 * var(--s2)) 0 var(--s3); font-size: 13px; color: var(--ink-2); }
 .ledger-empty { padding: var(--s6) var(--s5); color: var(--ink-2); }
 .ledger-empty p { margin: 0 0 var(--s3); }
 
@@ -120,7 +131,7 @@ a.ledger-row:hover { background: #f6f7f6; }
   min-height: 40px; padding: 0 var(--s4);
   border: 1px solid var(--navy); border-radius: var(--r-ctl);
   background: var(--navy); color: #fff; font: 500 15px/1 var(--ui);
-  cursor: pointer; text-decoration: none; touch-action: manipulation;
+  cursor: pointer; text-decoration: none; touch-action: manipulation; white-space: nowrap;
   transition: background-color .15s var(--ease);
 }
 .btn:hover { background: var(--navy-hover); color: #fff; }
@@ -128,6 +139,7 @@ a.ledger-row:hover { background: #f6f7f6; }
 .btn.secondary:hover { background: #f3f4f3; color: var(--ink); }
 .btn.approve { background: var(--seal); border-color: var(--seal); }
 .btn.approve:hover { background: #a11f15; color: #fff; }
+.btn.small { min-height: 32px; padding: 0 var(--s3); font-size: 13px; }
 .btn[disabled], .btn[aria-busy="true"] { opacity: .5; cursor: not-allowed; }
 .btn[aria-busy="true"]::before {
   content: ""; width: 14px; height: 14px; border-radius: 50%;
@@ -138,7 +150,7 @@ a.ledger-row:hover { background: #f6f7f6; }
 .field { display: grid; gap: var(--s1); }
 .field label { font-size: 13px; font-weight: 500; }
 .field .help { font-size: 13px; color: var(--ink-2); }
-input[type="text"], input[type="date"], select, textarea {
+input[type="text"], input[type="email"], input[type="password"], input[type="date"], select, textarea {
   min-height: 40px; padding: 8px 10px; width: 100%;
   border: 1px solid var(--rule-2); border-radius: var(--r-ctl);
   background: var(--sheet); color: var(--ink); font: 400 15px/1.4 var(--ui);
@@ -174,8 +186,10 @@ table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { padding: 10px var(--s4); border-top: 1px solid var(--rule); text-align: left; vertical-align: top; }
 thead th { border-top: 0; font-weight: 500; color: var(--ink-2); font-size: 13px; background: #f7f8f7; }
 th.num, td.num { text-align: right; }
+tbody th[scope="row"] { white-space: nowrap; }
 .side-sell { color: #1f4f8f; }
 .side-buy { color: #8f2f1f; }
+.side-sell, .side-buy { white-space: nowrap; }  /* "매수 (축소)" 가 한 글자씩 줄바꿈되지 않게 */
 
 /* ---------- 문서 상세 ---------- */
 .back { display: inline-block; margin-bottom: var(--s4); font-size: 14px; }
@@ -265,6 +279,22 @@ th.num, td.num { text-align: right; }
 .decide { display: grid; gap: var(--s3); }
 .decide .actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
 .decide .err { color: var(--bad); font-size: 14px; margin: 0; }
+.decider { margin: 0; font-size: 14px; }
+.decider b { font: 600 15px/1.3 var(--doc); }
+
+/* 안내 상자: 결재할 수 없는 이유(4-eyes, 열람자, 서비스 계정). 경고가 아니라 안내라 조용한 회색 괘선 */
+.notice { border-left: 3px solid var(--ink-2); background: #f5f6f5; padding: var(--s3) var(--s4); font-size: 14px; }
+.notice strong { display: block; font-weight: 600; margin-bottom: 2px; }
+.notice p { margin: 0; color: var(--ink-2); word-break: keep-all; overflow-wrap: anywhere; }  /* 한국어 단어 중간에서 끊기지 않게 */
+/* 주의 상자: 결재를 막지 않는 확인 요청. 도장 빨강이 아니라 호박색(amber) */
+.notice.caution { border-left-color: var(--amber); background: var(--amber-bg); }
+.notice.caution strong { color: var(--amber); }
+.notice.caution p { color: var(--ink); }
+.notice + .notice { margin-top: var(--s2); }
+.notice + .decide { margin-top: var(--s4); }
+/* 권한이 없어 버튼을 쓸 수 없을 때의 한 줄 설명 */
+.perm-note { margin: var(--s3) 0 0; font-size: 13px; color: var(--ink-2); }
+section > .perm-note { margin: 0 0 var(--s3); }
 .hashes { font-size: 12px; color: var(--ink-2); word-break: break-all; }
 .hashes summary { cursor: pointer; font-size: 13px; color: var(--ink); }
 
@@ -279,6 +309,7 @@ th.num, td.num { text-align: right; }
 /* ---------- 실행 기록 ---------- */
 .log-actor { font-size: 13px; }
 .log-actor.human { color: var(--seal); font-weight: 500; }
+.log-user { display: block; color: var(--ink); font-weight: 400; }
 .log-res { font-size: 13px; color: var(--ink-2); max-width: 48ch; }
 .log-res.bad { color: var(--bad); }
 
@@ -294,6 +325,22 @@ th.num, td.num { text-align: right; }
 .loading { color: var(--ink-2); padding: var(--s6) 0; }
 .error-box { padding: var(--s5); background: var(--sheet); border-left: 3px solid var(--bad); }
 
+/* ---------- 로그인: 책상 위 문서 한 장 ---------- */
+.login-wrap { min-height: 100dvh; display: grid; place-items: center; padding: var(--s5) var(--s4); }
+.login-sheet {
+  width: min(400px, 100%); display: grid; gap: var(--s4);
+  background: var(--sheet); border: 1px solid var(--rule);
+  box-shadow: 0 1px 0 var(--rule), 0 12px 24px -18px rgba(29, 35, 43, .35);
+  padding: var(--s6);
+}
+.login-head { display: flex; align-items: center; gap: var(--s3); padding-bottom: var(--s4); border-bottom: 1.5px solid var(--ink); }
+.login-kicker { margin: 0; font-size: 13px; color: var(--ink-2); }
+.login-title { margin: 0; font: 600 21px/1.3 var(--doc); letter-spacing: -0.01em; }
+.login-note { margin: 0; font-size: 14px; padding: var(--s2) var(--s3); background: #f5f6f5; border-left: 3px solid var(--ink-2); }
+.login-sheet .err { color: var(--bad); font-size: 14px; margin: calc(-1 * var(--s2)) 0 0; }
+.login-submit { width: 100%; }
+.login-foot { margin: 0; font-size: 12px; color: var(--ink-2); word-break: keep-all; }
+
 /* ---------- 좁은 화면 ---------- */
 @media (max-width: 1080px) {
   .desk { grid-template-columns: minmax(0, 1fr); }
@@ -307,12 +354,18 @@ th.num, td.num { text-align: right; }
   .nav { grid-auto-flow: column; justify-content: start; overflow-x: auto; }
   .nav a { white-space: nowrap; gap: var(--s2); }
   .conn { display: none; }
+  /* 사용자 영역은 브랜드 오른쪽 한 줄로 */
+  .brand { order: 0; }
+  .whoami { order: 1; margin: 0 0 0 auto; padding: 0; border: 0; display: flex; align-items: center; gap: var(--s3); }
+  .who-text { text-align: right; }
+  .side nav { order: 2; }
   main { padding: var(--s5) var(--s4) var(--s7); }
   .ledger-row { grid-template-columns: minmax(0, 1fr); gap: var(--s1); padding: var(--s4); }
   .page-title { font-size: 24px; }
   .table-wrap th, .table-wrap td { white-space: nowrap; }
   .sheet { padding: var(--s4); }
   .mail { font-size: 14px; }
+  .login-sheet { padding: var(--s5); }
 }
 
 @media (prefers-reduced-motion: reduce) {

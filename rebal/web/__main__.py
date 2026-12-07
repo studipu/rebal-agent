@@ -13,8 +13,11 @@ def main() -> None:
     ap.add_argument("--no-browser", action="store_true")
     a = ap.parse_args()
 
+    import os
+
     import uvicorn
 
+    os.environ["REBAL_WEB_PORT"] = str(a.port)  # app 이 "자기 주소"(Origin 허용 목록)를 알 수 있게
     url = f"http://127.0.0.1:{a.port}"
     print(f"결재 데스크: {url}  (이 컴퓨터에서만 접속됩니다. 끄려면 Ctrl+C)")
     if not a.no_browser:
