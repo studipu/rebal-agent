@@ -2,7 +2,7 @@
 
 import pytest
 
-from rebal.adapters.common import AdapterError, normalize_ticker, to_int
+from rebal.rebalancing.adapters.common import AdapterError, normalize_ticker, to_int
 
 
 @pytest.mark.parametrize("raw,expected", [
@@ -24,7 +24,7 @@ def test_to_int_commas_and_fraction():
 
 
 def test_vendor_file_is_cp949_and_normalized(home):
-    from rebal import portfolio
+    from rebal.rebalancing import portfolio
 
     f = portfolio.input_paths(portfolio.paths.DEFAULT_ASOF)["vendor_prices"]
     with pytest.raises(UnicodeDecodeError):
@@ -38,7 +38,7 @@ def test_admin_holdings_keep_leading_zero(home):
     """사무관리사 파일에 1230(숫자)으로 저장된 코드도 '001230'으로 복원된다."""
     from openpyxl import load_workbook
 
-    from rebal import portfolio
+    from rebal.rebalancing import portfolio
 
     f = portfolio.input_paths(portfolio.paths.DEFAULT_ASOF)["admin_holdings"]
     ws = load_workbook(f)["보유종목"]
@@ -51,8 +51,8 @@ def test_admin_holdings_keep_leading_zero(home):
 def test_admin_bad_row_reports_row_number(home):
     from openpyxl import load_workbook
 
-    from rebal import portfolio
-    from rebal.adapters import admin
+    from rebal.rebalancing import portfolio
+    from rebal.rebalancing.adapters import admin
 
     f = portfolio.input_paths(portfolio.paths.DEFAULT_ASOF)["admin_holdings"]
     wb = load_workbook(f)

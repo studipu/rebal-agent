@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 
 from . import compliance as comp
-from . import paths
+from ..core import paths
 from .engine import Plan
 
 KST = ZoneInfo("Asia/Seoul")

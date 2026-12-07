@@ -22,7 +22,8 @@ inp = event.get("tool_input", {}) or {}
 
 if tool == "Bash":
     cmd = inp.get("command", "")
-    if re.search(r"rebal[./]approval", cmd) and re.search(r"\b(approve|reject)\b", cmd):
+    # rebal.approval(진입점) 과 rebal.core.approval(구현) 둘 다 막는다
+    if re.search(r"rebal[./](core[./])?approval", cmd) and re.search(r"\b(approve|reject)\b", cmd):
         print("차단: 승인/반려는 사람만 할 수 있습니다. 담당자에게 승인 명령을 안내하세요.", file=sys.stderr)
         sys.exit(2)
     if re.search(r"approval\.json", cmd) and re.search(r"(>|\bsed\s+-i\b|\btee\b|\bmv\b|\bcp\b|\brm\b)", cmd):

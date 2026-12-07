@@ -2,7 +2,8 @@
 
 from conftest import make_portfolio
 
-from rebal import engine, paths, portfolio, runs, service
+from rebal.core import paths, runs
+from rebal.rebalancing import engine, portfolio, service
 
 
 def test_fund_on_target_makes_no_orders(trading):

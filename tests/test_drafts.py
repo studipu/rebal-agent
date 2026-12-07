@@ -5,7 +5,8 @@ from decimal import Decimal
 
 from conftest import run_until_sheet
 
-from rebal import drafts, runs, service
+from rebal.core import drafts, runs
+from rebal.rebalancing import service
 
 
 def fake_llm(*responses):

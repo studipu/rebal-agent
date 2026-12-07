@@ -4,7 +4,8 @@ import pandas as pd
 import yaml
 from conftest import run_until_sheet
 
-from rebal import paths, runs, service
+from rebal.core import paths, runs, tools
+from rebal.rebalancing import service
 
 
 def test_fund_c_c1_violation_blocks_order_sheet(home):
@@ -79,5 +80,5 @@ def test_agent_cannot_skip_checks(home):
 
 def test_refusals_are_audited(home):
     run_until_sheet("FUND-C")
-    log = service.get_audit_log()
+    log = tools.get_audit_log()
     assert any(b["tool"] == "write_order_sheet" for b in log["blocked_or_failed"])

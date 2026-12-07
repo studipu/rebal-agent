@@ -15,7 +15,7 @@ from pathlib import Path
 import yaml
 
 DEFAULT_ASOF = date(2026, 12, 10)  # 시연 기준일 고정 (SPEC 4-1). 오늘 날짜를 쓰지 않는다.
-PACKAGE_ROOT = Path(__file__).resolve().parent.parent
+PACKAGE_ROOT = Path(__file__).resolve().parents[2]  # rebal/core/paths.py → 저장소 루트
 
 
 def root() -> Path:

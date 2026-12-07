@@ -1,4 +1,4 @@
-"""Claude API 호출 (SPEC 8-2). 문장만 받는다. 숫자는 받지 않는다.
+"""Claude API 호출 — 공통 (SPEC 8-2). 업무별 응답 스키마(Pydantic)를 받아 문장만 돌려받는다.
 
 - 응답은 structured output(Pydantic 스키마)으로 받아 JSON 파싱 실패 가능성을 없앤다.
 - 자격 증명이 없거나 호출이 실패하면 None을 돌려주고, 호출한 쪽(drafts.py)이 템플릿으로 대체한다.
@@ -12,21 +12,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from dotenv import load_dotenv
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from . import paths
 
 DEFAULT_MODEL = "claude-opus-5-5"
 # 거절(refusal) 시 서버가 다른 모델로 자동 재시도하는 기능을 지원하는 모델
 FALLBACK_CAPABLE = ("claude-opus-5", "claude-fable-5", "claude-sonnet-5-5")
-
-
-class EmailSentences(BaseModel):
-    """주문 메일에서 LLM이 쓰는 세 문장 묶음. 숫자는 반드시 {key} placeholder로만 쓴다."""
-
-    greeting: str = Field(description="인사말 1문장")
-    summary: str = Field(description="주문 변경 요약 1~2문장. 숫자는 {key} placeholder로만")
-    requests: str = Field(description="증권사에 대한 요청 사항 1~2문장. 숫자는 {key} placeholder로만")
 
 
 @dataclass

@@ -23,7 +23,7 @@ from pathlib import Path
 from openpyxl import Workbook
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from rebal import paths  # noqa: E402
+from rebal.core import paths  # noqa: E402
 
 # 가상 종목: 코드, 종목명, 종가, 상장주식수. 앞자리 0 코드를 일부러 섞는다.
 STOCKS = [

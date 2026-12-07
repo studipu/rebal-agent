@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import paths
+from ..core import paths
 from .adapters import admin, vendor
 from .adapters.common import AdapterError, normalize_ticker
 

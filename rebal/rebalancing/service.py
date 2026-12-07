@@ -1,52 +1,18 @@
-"""업무 단위 기능. MCP 서버와 CLI가 모두 이 함수들을 부른다.
+"""리밸런싱 업무 기능. MCP 서버와 CLI가 모두 이 함수들을 부른다.
 
-각 함수는 JSON으로 바꿀 수 있는 dict를 돌려주고, 호출을 audit.jsonl 에 남긴다.
+각 함수는 JSON으로 바꿀 수 있는 dict를 돌려주고, 호출을 audit.jsonl 에 남긴다 (core.service_base.audited).
 주문 데이터는 run 폴더에 있고, 함수 사이에서는 run_id만 오간다.
+run 상태 조회·승인본 내보내기·실행 로그는 기능 공통이라 core.tools 에 있다.
 """
 
 from __future__ import annotations
 
-import functools
 import json
 
-from . import approval, audit, calendar_kr, compliance, drafts, engine, orders, paths, portfolio, runs
+from ..core import approval, calendar_kr, paths, runs
+from ..core.service_base import Refused, audited
+from . import compliance, email_draft, engine, orders, portfolio, store
 from . import validate as val
-
-
-class Refused(Exception):
-    """규칙상 진행할 수 없음 (한도 위반, 검증 실패, 순서 위반 등). 에이전트가 우회하면 안 되는 거절."""
-
-
-def audited(tool: str):
-    def deco(fn):
-        @functools.wraps(fn)
-        def wrapper(*args, actor: str = "agent", **kwargs):
-            inputs = {**{f"arg{i}": a for i, a in enumerate(args)}, **{k: v for k, v in kwargs.items()
-                                                                        if k != "llm_fn"}}
-            asof = kwargs.get("asof")
-            run_id = kwargs.get("run_id") or (args[0] if args and isinstance(args[0], str)
-                                               and runs.RUN_ID_RE.match(args[0]) else None)
-            if run_id:
-                inputs["run_id"] = run_id
-                asof = asof or run_id[:8]
-            try:
-                result = fn(*args, **kwargs)
-            except Refused as e:
-                result = {"refused": True, "reason": str(e)}
-                if run_id:
-                    result["run_id"] = run_id
-            audit.log(asof, tool, actor, inputs, _brief(result))
-            return result
-        return wrapper
-    return deco
-
-
-def _brief(result: dict) -> dict:
-    """로그에는 요약만 남긴다 (표 전체는 run 폴더에 있음)."""
-    keep = ("run_id", "passed", "blocked_by", "warnings", "failed", "refused", "reason", "path", "source",
-            "rejections", "status", "n_orders", "exported", "scaled")
-    return {k: result[k] for k in keep if k in result}
-
 
 # ---------------- 1단계 도구 ----------------
 
@@ -65,7 +31,7 @@ def compute_rebalance(fund_id: str, asof: str | None = None) -> dict:
     cons = paths.load_constraints()
     p = portfolio.build_portfolio(md, fund_id)
     plan = engine.compute(p, cons["trading"])
-    run_id = runs.save_plan(plan, md, cons)
+    run_id = store.save_plan(plan, md, cons)
     o = plan.orders
     return {
         "run_id": run_id,
@@ -88,8 +54,8 @@ def compute_rebalance(fund_id: str, asof: str | None = None) -> dict:
 
 
 def _compliance(run_id: str) -> dict:
-    plan, meta = runs.load_plan(run_id)
-    res = compliance.check(plan, runs.constraints_of(meta)["compliance"])
+    plan, meta = store.load_plan(run_id)
+    res = compliance.check(plan, store.constraints_of(meta)["compliance"])
     runs.update_step(run_id, "compliance", {"passed": res["passed"], "blocked_by": res["blocked_by"],
                                             "warnings": res["warnings"]})
     (runs.run_dir(run_id) / "compliance.json").write_text(json.dumps(res, ensure_ascii=False, indent=2),
@@ -98,8 +64,8 @@ def _compliance(run_id: str) -> dict:
 
 
 def _validation(run_id: str) -> dict:
-    plan, meta = runs.load_plan(run_id)
-    res = val.validate(plan, runs.constraints_of(meta)["trading"])
+    plan, meta = store.load_plan(run_id)
+    res = val.validate(plan, store.constraints_of(meta)["trading"])
     runs.update_step(run_id, "validation", {"passed": res["passed"], "failed": res["failed"]})
     (runs.run_dir(run_id) / "validation.json").write_text(json.dumps(res, ensure_ascii=False, indent=2),
                                                          encoding="utf-8")
@@ -132,10 +98,10 @@ def write_order_sheet(run_id: str) -> dict:
     if not v["passed"]:
         details = [r for r in v["results"] if not r["passed"]]
         raise Refused(f"검증 실패 {v['failed']}: {json.dumps(details, ensure_ascii=False)}")
-    plan, meta = runs.load_plan(run_id)
+    plan, meta = store.load_plan(run_id)
     if plan.orders.empty:
         raise Refused("주문 0건: 목표 비중과 차이가 기준 미만이라 주문지를 만들지 않음")
-    path = orders.write_order_sheet(runs.run_dir(run_id), plan, c, v, runs.constraints_of(meta)["trading"])
+    path = orders.write_order_sheet(runs.run_dir(run_id), plan, c, v, store.constraints_of(meta)["trading"])
     runs.update_step(run_id, "order_sheet", path.name)
     return {"run_id": run_id, "path": str(path), "warnings": c["warnings"], "metrics": v["metrics"],
             "next": "draft_order_email(run_id)"}
@@ -150,21 +116,21 @@ def draft_order_email(run_id: str, llm_fn=None) -> dict:
     cur = approval.read(run_id)
     if cur and cur["status"] == "approved":
         raise Refused("이미 승인된 초안은 다시 만들 수 없음. 새로 계산할 것")
-    plan, meta = runs.load_plan(run_id)
-    trading = runs.constraints_of(meta)["trading"]
+    plan, meta = store.load_plan(run_id)
+    trading = store.constraints_of(meta)["trading"]
     bk = orders.broker()
     settle = calendar_kr.add_business_days(plan.portfolio.asof, int(trading.get("settlement_days", 2)))
-    facts = drafts.build_facts(plan, run_id, settle, trading, bk["name"])
-    sentences, dmeta = drafts.write_sentences(plan, facts, llm_fn)
-    table = drafts.render_table(plan)
+    facts = email_draft.build_facts(plan, run_id, settle, trading, bk["name"])
+    sentences, dmeta = email_draft.write_sentences(plan, facts, llm_fn)
+    table = email_draft.render_table(plan)
     scaled_note = (f"※ 결제일 현금 부족으로 매수 {facts['n_scaled']}건의 수량을 목표보다 줄였습니다."
                    if plan.scaled else None)
-    body = drafts.compose_body(sentences, facts, table, scaled_note)
+    body = email_draft.compose_body(sentences, facts, table, scaled_note)
     subject = f"[주문요청] {facts['trade_date']} {facts['fund_id']} 리밸런싱 주문 ({facts['n_orders']}건)"
 
     # 최종 본문 전체를 한 번 더 숫자 대조 (표·합계 포함)
-    allowed = drafts.allowed_numbers(facts, plan)
-    leftover = drafts.check_numbers(body.replace(run_id, ""), allowed)
+    allowed = email_draft.allowed_numbers(facts, plan)
+    leftover = email_draft.drafts.check_numbers(body.replace(run_id, ""), allowed)
     if leftover:
         raise Refused(f"본문에 허용되지 않은 숫자 {leftover}")
 
@@ -173,29 +139,9 @@ def draft_order_email(run_id: str, llm_fn=None) -> dict:
     (d / "order_email.md").write_text(f"# {subject}\n\n```\n{body}\n```\n", encoding="utf-8")
     dmeta["number_check"] = "passed"
     (d / "draft_meta.json").write_text(json.dumps(dmeta, ensure_ascii=False, indent=2), encoding="utf-8")
-    appr = approval.create_pending(run_id)
+    appr = approval.create_pending(run_id, {"order_sheet": "order_sheet.xlsx", "email": "order_email.eml"},
+                                   export_file="order_email.eml")
     runs.update_step(run_id, "email_draft", {"source": dmeta["source"], "rejections": dmeta["rejections"]})
     return {"run_id": run_id, "path": str(d / "order_email.eml"), "preview": str(d / "order_email.md"),
             "source": dmeta["source"], "rejections": dmeta["rejections"], "status": appr["status"],
             "next": f"사람이 검토 후 승인: uv run python -m rebal.approval approve {run_id} --by <이름>"}
-
-
-@audited("get_run_status")
-def get_run_status(run_id: str) -> dict:
-    meta = runs.read_meta(run_id)
-    appr = approval.read(run_id)
-    files = sorted(p.name for p in runs.run_dir(run_id).iterdir())
-    return {"run_id": run_id, "fund_id": meta["fund_id"], "asof": meta["asof"], "steps": meta.get("steps", {}),
-            "status": appr["status"] if appr else "no_draft",
-            "reviewer": appr.get("reviewer") if appr else None, "files": files}
-
-
-@audited("export_approved")
-def export_approved(run_id: str) -> dict:
-    res = approval.export_approved(run_id)
-    return {"run_id": run_id, **res}
-
-
-@audited("get_audit_log")
-def get_audit_log(asof: str | None = None) -> dict:
-    return audit.summarize(asof)

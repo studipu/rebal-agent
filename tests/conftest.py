@@ -31,15 +31,15 @@ def home(tmp_path, monkeypatch):
 
 @pytest.fixture
 def trading(home):
-    from rebal import paths
+    from rebal.core import paths
 
     return paths.load_constraints()["trading"]
 
 
 def make_portfolio(rows, cash, fund_id="TEST"):
     """rows: [(ticker, quantity, price, target_weight)] 로 Portfolio를 직접 만든다."""
-    from rebal import paths
-    from rebal.portfolio import Portfolio
+    from rebal.core import paths
+    from rebal.rebalancing.portfolio import Portfolio
 
     df = pd.DataFrame(rows, columns=["ticker", "quantity", "price_krw", "target_weight"])
     df["name"] = df["ticker"]
@@ -52,7 +52,7 @@ def make_portfolio(rows, cash, fund_id="TEST"):
 
 
 def run_until_sheet(fund_id):
-    from rebal import service
+    from rebal.rebalancing import service
 
     r = service.compute_rebalance(fund_id)
     run_id = r["run_id"]

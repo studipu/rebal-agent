@@ -5,6 +5,8 @@
       "Bash(uv run python -m rebal.approval reject:*)",
       "Bash(python -m rebal.approval approve:*)",
       "Bash(python -m rebal.approval reject:*)",
+      "Bash(uv run python -m rebal.core.approval approve:*)",
+      "Bash(uv run python -m rebal.core.approval reject:*)",
       "Edit(outputs/**/approval.json)",
       "Write(outputs/**/approval.json)",
       "Edit(outbox/**)",

@@ -10,8 +10,9 @@ from __future__ import annotations
 
 from mcp.server.mcpserver import MCPServer
 
-from rebal import service
-from rebal.adapters.common import AdapterError
+from rebal.core import tools
+from rebal.rebalancing import service
+from rebal.rebalancing.adapters.common import AdapterError
 
 INSTRUCTIONS = """운용사 리밸런싱 주문 업무 도구.
 - 도구가 돌려준 숫자만 인용하고, 직접 계산·반올림·합산하지 말 것.
@@ -68,19 +69,19 @@ def draft_order_email(run_id: str) -> dict:
 @mcp.tool()
 def get_run_status(run_id: str) -> dict:
     """run의 단계별 진행 상태와 승인 상태를 돌려준다."""
-    return _safe(service.get_run_status, run_id=run_id)
+    return _safe(tools.get_run_status, run_id=run_id)
 
 
 @mcp.tool()
 def export_approved(run_id: str) -> dict:
     """사람이 승인한 초안만, 승인 후 파일이 바뀌지 않았을 때 outbox/로 복사한다. 실제 발송은 하지 않는다."""
-    return _safe(service.export_approved, run_id=run_id)
+    return _safe(tools.export_approved, run_id=run_id)
 
 
 @mcp.tool()
 def get_audit_log(asof: str | None = None) -> dict:
     """해당 기준일의 도구 호출 기록(누가, 언제, 무엇을, 결과) 요약을 돌려준다."""
-    return _safe(service.get_audit_log, asof=asof)
+    return _safe(tools.get_audit_log, asof=asof)
 
 
 def main() -> None:
