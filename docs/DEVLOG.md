@@ -200,8 +200,81 @@ cat  outputs/2026-12-10/audit.jsonl
 uv run pytest -q
 ```
 
+---
+
+## 방향 결정: 공시 모니터링을 대등한 두 번째 기능으로 (2026-12-07)
+
+**논의**: "실데이터로 매일 돌아가는 DART 공시 에이전트로 전환하면 더 실전적이지 않나?"
+**판단**
+- 전환하지 않고 **붙인다.** 리밸런싱은 운용 지원 업무의 핵심(업무 ①)이라 유지할 가치가 크다. 펀드 보유내역은 원래 공개되지 않으므로 가상 데이터는 약점이 아니다.
+- 다만 리밸런싱만으로는 LLM이 메일 문장 3개만 써서 "LLM API 프로젝트" 필수 제출 요건에 약하다. 공시 모니터링은 LLM 역할이 크고 실데이터라 다른 회사 지원에도 쓸 수 있다.
+- 두 기능은 **대등한 별도 기능**. 공유하는 건 `core/`뿐. 리밸런싱 종목이 가상이라 "보유 종목 자동 연동"은 하지 않는다.
+
+---
+
+### 11. 구조 변경: `core/` · `rebalancing/` 분리
+
+**한 일**
+- 공통 부분을 `rebal/core/`로: paths, llm, drafts, runs, audit, approval, calendar_kr, `service_base.py`(Refused, audited), `tools.py`(get_run_status, export_approved, get_audit_log).
+- 업무 부분을 `rebal/rebalancing/`으로: adapters, portfolio, engine, compliance, validate, orders, service, 새로 `store.py`(Plan 저장·복원), `email_draft.py`(주문 메일 facts·프롬프트·템플릿).
+- 일반화한 것
+  - `core/drafts.write_sentences(...)`: facts·프롬프트·템플릿·스키마를 받는 일반 루프. 주문 메일과 공시 브리핑이 같은 루프를 쓴다.
+  - `core/approval.create_pending(run_id, files, export_file)`: 검토 대상 파일 목록을 받는다 (예전엔 주문지·메일로 고정).
+  - `core/runs.create(asof, subject, kind, meta)`: run.json 에 `kind`(rebalancing / disclosure) 기록.
+- `git mv`로 옮겨 파일 이력을 유지했다. 승인 CLI는 `python -m rebal.approval` 그대로(진입점 파일만 남김).
+
+**막힌 점**: 구현이 `rebal.core.approval`로 옮겨지면서, hook 정규식 `rebal[./]approval`로는 `python -m rebal.core.approval approve`를 못 막는 **우회로**가 생겼다. 정규식을 `rebal[./](core[./])?approval`로 바꾸고 테스트 케이스 추가.
+
+**확인**: 동작 변화 없음. `uv run pytest -q` → 49 passed (hook 케이스 1개 추가), CLI·MCP 스모크 동일.
+
+---
+
+### 12. 공시 모니터링 (`rebal/disclosure/`)
+
+**먼저 한 일 — DART 개발 가이드 확인**
+- 기억에 의존하지 않고 opendart.fss.or.kr 개발 가이드를 읽어 엔드포인트·파라미터·응답 필드·상태 코드를 확인했다 (SPEC 22장에 정리).
+- 설계에 영향을 준 사실
+  - `list.json`: corp_code 를 주면 3개월 제한 없음, page_count 최대 100.
+  - 주요사항보고서 구조화 API 36종 중 엔드포인트 이름이 확인된 건 **유상증자(piicDecsn)·전환사채(cvbdIsDecsn)** 두 개.
+  - **잠정실적·최대주주 변경은 구조화 API가 확인되지 않음** → 이 유형은 수치를 넣지 않고 원문 링크만. "수치는 원문 표에서 코드로"를 지킬 수 있는 범위만 약속한다.
+  - 하루 요청 한도는 가이드에서 확인되지 않음 (오류 020 기준 20,000건).
+
+**한 일**
+| 파일 | 내용 |
+|---|---|
+| `dart.py` | 클라이언트(get_json/get_zip), 상태 코드 해석(000→결과, 013→빈 결과, 나머지→DartError), 고유번호 zip 파싱·7일 캐시, 공시 목록 페이지 넘김, `FixtureClient`(저장된 응답으로 동작) |
+| `classify.py` | 정정 접두어 제거 → `disclosure_rules.yaml` 키워드 분류 → 미분류만 LLM 라벨(범주 밖 답은 other) → 중요도는 범주가 결정 |
+| `extract.py` | 유상증자: 신주 수, 증자 전 주식 수, **희석률**, 자금 목적 합계. 전환사채: 사채 총액, 전환가액, 전환 주식 수, 주식총수 대비 비율, 이자율. 같은 접수번호가 없으면 None (추측 안 함) |
+| `briefing.py` | 브리핑 markdown. 수치 표·링크는 코드, "왜 중요한가" 1문장만 LLM (core.drafts 루프) |
+| `service.py` | fetch → analyze → draft. 원본 응답을 `raw/`에 저장, 이미 브리핑한 공시는 `state/dart_seen.json`으로 제외 |
+
+**왜 이렇게**
+- **LLM은 중요도를 정하지 못한다**: LLM이 범주를 고르면 중요도는 규칙 파일이 정한다. 운용역이 기준을 바꾸고 싶으면 yaml만 고치면 되고, 판단 근거를 설명할 수 있다.
+- **원본 응답 저장**: 네트워크 없이 같은 분석을 재현(시연 안전장치), 감사 시 "그날 DART가 뭐라고 줬는지" 증거.
+- **seen 표시는 브리핑 생성 성공 후**: 수집만 하고 실패한 run 때문에 공시가 누락되지 않게.
+
+**테스트 fixture**: 가이드의 필드 표대로 만든 가짜 응답. 회사명(테스트전자·테스트바이오)·수치 모두 가상 — 실제 회사에 대한 가짜 공시를 만들지 않기 위해.
+
+**막힌 점 ④: 희석률 `20.00`이 `20`으로 표시**
+- 수치를 저장했다 다시 읽는 과정에서 `fmt()`가 "정수와 같으면 정수로" 표시해 소수 자릿수가 사라졌다. 비율은 원문 표기(`4.80`, `20.00`)가 중요하다.
+- `Decimal`의 지수(자릿수)를 그대로 보존하도록 수정.
+
+**확인**: `uv run pytest -q` → 67 passed. 키 없이 `uv run python -m rebal.cli brief` → "DART_API_KEY 가 없음" 안내 후 종료.
+
+---
+
+### 13. MCP 도구·스킬·CLI 연결
+
+- MCP 도구 12개: 기능 1 6개 + 기능 2 3개(`fetch_disclosures`, `analyze_disclosures`, `draft_briefing`) + 공통 3개.
+- 스킬 `disclosure-briefing`: 호출 순서, 보고 형식, 매수·매도 의견 금지, 중요도 임의 변경 금지.
+- CLI: `uv run python -m rebal.cli brief`. 매일 실행 예시 `scripts/schedule/com.rebal.brief.plist.example`.
+
+---
+
 ### 남은 확인 / 다음 할 일
-- [ ] **실제 Claude API 호출 확인**: `.env`에 키를 넣고 `uv run python -m rebal.cli run FUND-B` → `draft_meta.json`의 `source`가 `llm`인지, 반려 횟수.
-- [ ] **Claude Code에서 MCP·스킬 시연**: 새 세션을 프로젝트 루트에서 열고 "FUND-B 리밸런싱해줘" / "FUND-C 리밸런싱해줘" / "승인까지 해줘".
+- [ ] **DART 실데이터 확인**: `.env`에 `DART_API_KEY`를 넣고 `uv run python -m rebal.cli brief --lookback 7`. 실제 응답의 필드·값 형식(콤마, '-')이 fixture 가정과 같은지, `total_count` 의미(가이드 표기 불일치).
+- [ ] **실제 Claude API 호출 확인**: `ANTHROPIC_API_KEY`를 넣고 두 기능 모두 `source: llm` 확인, 반려 횟수.
+- [ ] **Claude Code에서 MCP·스킬 시연**: 새 세션을 프로젝트 루트에서 열고 "FUND-B 리밸런싱해줘" / "FUND-C 리밸런싱해줘" / "승인까지 해줘" / "오늘 공시 브리핑".
+- [ ] 소송 등 다른 주요사항 구조화 API 연결 (엔드포인트 확인 후).
 - [ ] 시연 녹화(GIF), README에 첨부.
-- [ ] 2단계: 회신 메일(.eml) 처리, 체결 대조, C4, 내부 경고선.
+- [ ] 리밸런싱 2단계: 회신 메일 처리, 체결 대조, C4, 내부 경고선.

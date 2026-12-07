@@ -1,6 +1,6 @@
 # rebal-agent 작업 규칙
 
-설계는 `SPEC.md`, 개발 과정 기록은 `docs/DEVLOG.md`에 있다.
+설계는 `SPEC.md`, 개발 과정 기록은 `docs/DEVLOG.md`에 있다. 기능은 두 개(리밸런싱 `rebal/rebalancing`, 공시 모니터링 `rebal/disclosure`)이고 공통 기반은 `rebal/core`.
 
 ## 운용 업무를 처리할 때 (MCP 도구 사용 시)
 - 숫자는 코드가 계산한다. 도구 응답의 숫자만 인용하고, 직접 계산·반올림·합산하지 않는다.
