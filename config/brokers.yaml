@@ -1,0 +1,18 @@
+# 증권사별 양식 매핑 (가상). 실제 도입 시 증권사 양식에 맞춰 이 파일만 바꾼다.
+default_broker: broker_a
+
+brokers:
+  broker_a:
+    name: "가상증권"
+    order_email_to: "trading-desk@broker-a.example"
+    order_email_from: "ops@rebal-am.example"
+    # 주문지 '주문' 시트 컬럼: 내부 필드 -> 증권사 양식 컬럼명
+    order_columns:
+      fund_id: "펀드코드"
+      ticker: "종목코드"
+      name: "종목명"
+      side_kr: "매매구분"
+      quantity: "주문수량"
+      ref_price: "기준가"
+      est_amount: "예상금액"
+      order_instruction: "집행방식"

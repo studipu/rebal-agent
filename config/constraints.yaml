@@ -1,0 +1,28 @@
+# 거래·한도 규칙. 코드가 아니라 이 파일에 둔다 (SPEC 0-2 원칙 4).
+# 아래 수치는 모두 "가정"이다. 실제 도입 시 법령·내규를 확인해 이 파일만 바꾼다.
+
+trading:
+  drift_threshold: 0.01          # |현재 - 목표| >= 1%p 종목만 거래
+  min_trade_krw: 1000000         # 100만 원 미만 주문은 생략
+  cash_buffer_ratio: 0.005       # NAV의 0.5%는 결제일 현금으로 남긴다
+  buy_fee_rate: 0.00015          # 매수 수수료 (가정)
+  sell_fee_rate: 0.00015         # 매도 수수료 (가정)
+  sell_tax_rate: 0.0020          # 증권거래세 (가정. 실제 세율은 시행 시점 확인)
+  lot_size_default: 1            # 국내 주식 매매 단위 1주
+  settlement_days: 2             # T+2 결제
+  order_instruction: "VWAP"      # 증권사 집행 지시. 최종 결정은 사람
+
+compliance:
+  C1_single_stock_max:
+    limit: 0.10                  # 공모펀드 동일종목 10% 한도를 참고한 가정
+    severity: block
+  C2_max_turnover:
+    limit: 0.30                  # 1회 매매금액 / NAV (가정)
+    severity: warn
+  C3_restricted_tickers:
+    list: []                     # 이해관계 종목 등 매매 금지 목록
+    severity: block
+
+reconcile:
+  price_tolerance: 0.02
+  fee_tolerance_krw: 100
