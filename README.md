@@ -92,3 +92,4 @@ uv run python -m rebal.approval approve <run_id> --by 홍길동 --comment "확�
 
 - `SPEC.md` — 설계 문서 (기능 1: 1~20장, 기능 2: 21~29장)
 - `docs/DEVLOG.md` — 개발 과정 기록 (무엇을 왜, 어떻게 확인했는지)
+- `docs/disclosure_design.md` — 공시 모니터링 기능 설계 (구현 기준, 한계 포함)
