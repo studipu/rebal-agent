@@ -65,6 +65,8 @@ uv run python -m rebal.cli brief --date 2026-12-07 --lookback 3
 uv run python -m rebal.web          # http://127.0.0.1:8765 이 브라우저로 열린다
 ```
 
+자세한 사용법: `docs/web_guide.md`
+
 | 화면 | 하는 일 |
 |---|---|
 | 결재함 | 두 기능의 초안을 한곳에서. 결재 대기·승인·반려·차단 상태 |
@@ -111,3 +113,4 @@ uv run python -m rebal.approval approve <run_id> --by 홍길동 --comment "확�
 - `SPEC.md` — 설계 문서 (기능 1: 1~20장, 기능 2: 21~29장)
 - `docs/DEVLOG.md` — 개발 과정 기록 (무엇을 왜, 어떻게 확인했는지)
 - `docs/disclosure_design.md` — 공시 모니터링 기능 설계 (구현 기준, 한계 포함)
+- `docs/web_guide.md` — 웹 화면(결재 데스크) 사용법
