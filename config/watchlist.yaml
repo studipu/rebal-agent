@@ -1,0 +1,13 @@
+# 공시 모니터링 대상 (실제 상장사, 공개 공시만 조회). 종목코드 6자리.
+# 운용역이 관심 종목을 추가·삭제하는 곳. 코드 수정 없이 이 파일만 바꾼다.
+companies:
+  - {stock_code: "005930", name: "삼성전자"}
+  - {stock_code: "000660", name: "SK하이닉스"}
+  - {stock_code: "035420", name: "NAVER"}
+  - {stock_code: "035720", name: "카카오"}
+  - {stock_code: "005380", name: "현대차"}
+  - {stock_code: "373220", name: "LG에너지솔루션"}
+  - {stock_code: "068270", name: "셀트리온"}
+  - {stock_code: "247540", name: "에코프로비엠"}
+  - {stock_code: "042700", name: "한미반도체"}
+  - {stock_code: "196170", name: "알테오젠"}
