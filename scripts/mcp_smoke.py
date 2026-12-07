@@ -4,6 +4,7 @@
 """
 
 import asyncio
+import os
 import sys
 
 from mcp import ClientSession
@@ -11,7 +12,9 @@ from mcp.client.stdio import StdioServerParameters, stdio_client
 
 
 async def main():
-    params = StdioServerParameters(command=sys.executable, args=["-m", "rebal_mcp.server"])
+    # env 를 직접 넘긴다: MCP 클라이언트는 기본으로 PATH·HOME 같은 몇 개만 넘겨서,
+    # REBAL_HOME(시험용 폴더)·REBAL_DATABASE_URL 을 줘도 서버가 무시하고 실제 state/rebal.db 를 쓰게 된다.
+    params = StdioServerParameters(command=sys.executable, args=["-m", "rebal_mcp.server"], env=dict(os.environ))
     async with stdio_client(params) as (r, w):
         async with ClientSession(r, w) as s:
             await s.initialize()

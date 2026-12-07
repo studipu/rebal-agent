@@ -79,7 +79,9 @@ def upgrade() -> None:
     sa.Column('updated_at', sa.DateTime(), nullable=False),
     sa.ForeignKeyConstraint(['run_id'], ['runs.run_id'], ondelete='CASCADE'),
     sa.PrimaryKeyConstraint('id'),
-    sa.UniqueConstraint('run_id', 'step')
+    # 이름을 직접 적는다 (F2 에서 추가). F1 때 PostgreSQL 이 붙인 기본 이름과 같아서 기존 DB 는 그대로이고,
+    # 빈 DB 에서 새로 만들 때도 naming_convention(uq_...) 이 끼어들지 않아 모델과 이름이 일치한다.
+    sa.UniqueConstraint('run_id', 'step', name='run_steps_run_id_step_key')
     )
     with op.batch_alter_table('run_steps', schema=None) as batch_op:
         batch_op.create_index(batch_op.f('ix_run_steps_run_id'), ['run_id'], unique=False)

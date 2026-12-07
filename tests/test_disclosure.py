@@ -266,11 +266,11 @@ def test_seen_after_briefing(dhome):
     assert f2["n_new"] == 0  # 어제 브리핑에 올린 공시는 다시 올리지 않음
 
 
-def test_rejected_briefing_disclosures_come_back(dhome):
+def test_rejected_briefing_disclosures_come_back(dhome, users):
     """반려된 브리핑의 공시는 다음 수집에 다시 올라온다. 승인 대기 중이면 올라오지 않는다."""
     f = run_all()[0]
     assert service.fetch_disclosures(date="2026-12-07", client=fixture_client())["n_new"] == 0  # pending
-    approval.decide(f["run_id"], "reject", by="검토자", comment="다시")
+    approval.decide(f["run_id"], "reject", by=users["approver"], comment="다시")
     again = service.fetch_disclosures(date="2026-12-07", client=fixture_client())
     assert again["n_new"] == f["n_new"]
     assert OLD not in {i["rcept_no"] for i in runs.read_json(again["run_id"], "disclosures.json")["new"]}
@@ -302,10 +302,10 @@ def test_reanalysis_records_rules_actually_used(dhome):
     assert a1["run_id"] == f["run_id"]
 
 
-def test_briefing_needs_approval(dhome):
+def test_briefing_needs_approval(dhome, users):
     f, _, _, _ = run_all()
     assert tools.export_approved(f["run_id"])["refused"]
-    approval.decide(f["run_id"], "approve", "운용역")
+    approval.decide(f["run_id"], "approve", users["approver"])  # 초안은 작성자가 만들었으니 승인자는 결재 가능
     r = tools.export_approved(f["run_id"])
     assert r["exported"] and r["path"].endswith(".md")
 

@@ -7,6 +7,10 @@
 - 도구 사이에는 run_id만 넘긴다. 주문 데이터를 대화로 옮겨 적지 않는다.
 - 한도 위반·검증 실패는 우회하지 않는다 (데이터·설정 파일을 고쳐 다시 돌리는 것 포함). 사유를 보고한다.
 - 승인·반려·발송·결재 기록(DB `approvals`·`approval_events`, 예전 `approval.json`)·`outbox/` 수정, DB 초기화(`python -m rebal.db reset`)는 사람만 한다. 웹 화면(`rebal.web`)의 결재 주소도 에이전트가 호출하지 않는다.
+- 계정·토큰 관리(`python -m rebal.auth` 의 create-user·set-password·deactivate-user·create-token·revoke-token·seed-demo, DB `users`·`user_sessions`·`api_tokens` 수정)도 사람만 한다. 시연 계정 비밀번호 파일 `state/demo_credentials.txt` 는 열지 않는다.
+
+## 개발할 때 — 실제 DB 보호
+- 개발·확인용 실행(스모크 테스트, 샌드박스 서버, 데이터 준비 스크립트)은 반드시 `REBAL_HOME` 을 스크래치 폴더로 주고, 그 설정이 하위 프로세스에도 넘어가는지 확인한다. 실제 `state/rebal.db` 를 쓰는 명령은 돌리지 않는다 (F2 에서 두 번 실제 DB 가 중간 버전으로 바뀌어 복구함).
 
 ## 개발할 때
 - 패키지 관리는 uv. 테스트: `uv run pytest -q` (PostgreSQL 로: `docker compose up -d db` 후 `REBAL_DATABASE_URL=postgresql+psycopg://rebal:rebal@localhost:5432/rebal uv run pytest -q`)

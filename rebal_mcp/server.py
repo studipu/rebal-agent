@@ -7,13 +7,22 @@
 실행: uv run python -m rebal_mcp.server   (stdio)
 등록: 저장소 루트의 .mcp.json (Claude Code가 프로젝트를 열 때 자동 인식)
 
-의도적으로 없는 도구: approve. 승인은 사람이 CLI(python -m rebal.approval)로만 한다.
+의도적으로 없는 도구: approve. 승인은 로그인한 승인자가 화면이나 CLI 에서 한다.
+
+실행 주체 (F2): .env 의 REBAL_AGENT_TOKEN 이 있으면 그 토큰의 서비스 계정 + 책임자(on_behalf_of),
+없으면 기본 "에이전트" 서비스 계정. 어느 쪽이든 서버 권한 정책상 결재는 할 수 없다.
+
+한계 (토큰 없는 기본 모드): 로컬 시연용이다. 책임자가 없어서 "누가 에이전트에게 시켰는지"가 기록되지 않고,
+따라서 에이전트에게 일을 시킨 승인자가 그 초안을 스스로 결재하는 것을 4-eyes 규칙이 막지 못한다.
+에이전트가 한 단계만 다시 실행해도 그 단계의 참여자는 에이전트(사람 아님)로만 남는다.
+실제처럼 쓰려면 `python -m rebal.auth create-token --owner <시킨 사람>` 으로 토큰을 발급해 REBAL_AGENT_TOKEN 에 넣는다.
 """
 
 from __future__ import annotations
 
 from mcp.server.mcpserver import MCPServer
 
+from rebal.auth import accounts, policy
 from rebal.core import tools
 from rebal.disclosure import service as disclosure
 from rebal.disclosure.dart import DartError
@@ -29,9 +38,18 @@ INSTRUCTIONS = """운용사 업무 도구: 리밸런싱 주문(가상 데이터)
 mcp = MCPServer(name="rebal", instructions=INSTRUCTIONS)
 
 
+_agent_ready = False
+
+
 def _safe(fn, *args, **kwargs) -> dict:
+    global _agent_ready
     try:
+        if not _agent_ready:  # 첫 호출 때 한 번: 이 프로세스의 주체를 에이전트 계정으로
+            accounts.use_process_account("agent", token_env="REBAL_AGENT_TOKEN")
+            _agent_ready = True
         return fn(*args, **kwargs)
+    except policy.PermissionDenied as e:
+        return {"error": True, "type": "PermissionDenied", "message": str(e)}
     except (FileNotFoundError, KeyError, ValueError, AdapterError, DartError) as e:
         return {"error": True, "type": type(e).__name__, "message": str(e)}
 

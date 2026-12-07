@@ -9,7 +9,7 @@ from . import approval, audit, runs
 from .service_base import audited
 
 
-@audited("get_run_status")
+@audited("get_run_status", action="view")
 def get_run_status(run_id: str) -> dict:
     meta = runs.read_meta(run_id)
     appr = approval.read(run_id)
@@ -19,11 +19,11 @@ def get_run_status(run_id: str) -> dict:
             "reviewer": appr.get("reviewer") if appr else None, "files": files}
 
 
-@audited("export_approved")
+@audited("export_approved", action="export")
 def export_approved(run_id: str) -> dict:
     return {"run_id": run_id, **approval.export_approved(run_id)}
 
 
-@audited("get_audit_log")
+@audited("get_audit_log", action="view")
 def get_audit_log(asof: str | None = None) -> dict:
     return audit.summarize(asof)

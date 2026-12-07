@@ -16,7 +16,7 @@ from . import validate as val
 
 # ---------------- 1단계 도구 ----------------
 
-@audited("read_portfolio")
+@audited("read_portfolio", action="view")
 def read_portfolio(fund_id: str = "all", asof: str | None = None) -> dict:
     md = portfolio.load_market_data(asof)
     thr = paths.load_constraints()["trading"]["drift_threshold"]
@@ -144,4 +144,5 @@ def draft_order_email(run_id: str, llm_fn=None) -> dict:
     runs.update_step(run_id, "email_draft", {"source": dmeta["source"], "rejections": dmeta["rejections"]})
     return {"run_id": run_id, "path": str(d / "order_email.eml"), "preview": str(d / "order_email.md"),
             "source": dmeta["source"], "rejections": dmeta["rejections"], "status": appr["status"],
-            "next": f"사람이 검토 후 승인: uv run python -m rebal.approval approve {run_id} --by <이름>"}
+            "next": f"승인자가 웹 화면에서 결재하거나 터미널에서: "
+                    f"uv run python -m rebal.approval approve {run_id} --email <승인자 이메일>"}

@@ -17,7 +17,7 @@ def main(argv=None) -> int:
     ap.add_argument("--lookback", type=int, default=1, help="며칠 전부터 수집할지 (기본 1)")
     a = ap.parse_args(argv)
 
-    f = service.fetch_disclosures(date=a.date, lookback_days=a.lookback, actor="script")
+    f = service.fetch_disclosures(date=a.date, lookback_days=a.lookback)
     if f.get("refused"):
         print(f"중단: {f['reason']}")
         return 1
@@ -27,12 +27,12 @@ def main(argv=None) -> int:
     if f["n_new"] == 0:
         print("  새 공시 없음. 브리핑을 만들지 않음")
         return 0
-    an = service.analyze_disclosures(f["run_id"], actor="script")
+    an = service.analyze_disclosures(f["run_id"])
     print(f"  분류: 중요 {an['counts']['high']} · 참고 {an['counts']['medium']} · 그 외 {an['counts']['low']}  "
           f"(규칙 {an['classify']['n_rule']} / LLM {an['classify']['n_llm']} / 미분류 {an['classify']['n_unclassified']})")
     for i in an["important"]:
         print(f"  - {i['corp_name']} {i['title']}  {i['url']}")
-    b = service.draft_briefing(f["run_id"], actor="script")
+    b = service.draft_briefing(f["run_id"])
     print(f"  브리핑: {b['path']}  (문장 출처: {b['source']}, 반려 {b['rejections']}회)")
     print(f"  상태: {b['status']} → {b['next']}")
     return 0
