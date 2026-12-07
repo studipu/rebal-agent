@@ -100,7 +100,12 @@ def compose(asof: str, analysis: dict, whys: dict[str, str], run_id: str) -> tup
     out += ["## 참고 공시", ""]
     out += [f"- {i['corp_name']} — {i['title']} ({i['category_name']}) {dart.viewer_url(i['rcept_no'])}"
             for i in mid] or ["- 없음"]
-    out += ["", "## 그 외", "", f"- {len(low)}건 (임원 소유상황, 정기보고서 등)", ""]
+    # 규칙에도 LLM에도 안 걸린 공시는 '그 외'에 묻지 않고 제목을 보여 준다 (실데이터에서 생산중단이 묻힌 사례)
+    unknown = [i for i in low if i["category"] == "other"]
+    if unknown:
+        out += ["", "## 미분류 (규칙에 없음, 직접 확인)", ""]
+        out += [f"- {i['corp_name']} — {i['title']} {dart.viewer_url(i['rcept_no'])}" for i in unknown]
+    out += ["", "## 그 외", "", f"- {len(low) - len(unknown)}건 (임원 소유상황, 정기보고서 등)", ""]
 
     m = analysis["meta"]
     out += ["---",

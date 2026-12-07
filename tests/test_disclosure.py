@@ -161,6 +161,36 @@ def test_llm_unavailable_marks_unclassified(dhome):
     assert out[0]["classified_by"] == "unclassified" and meta["n_unclassified"] == 1
 
 
+@pytest.mark.parametrize("title, cat, imp", [
+    # 2026-12-07 실제 DART 첫 실행에서 나온 제목 형식 (회사명 없이 양식명만)
+    ("[기재정정]유상증자결정(종속회사의주요경영사항)              ", "subsidiary_event", "medium"),  # 모회사 희석 아님
+    ("생산중단", "production_halt", "high"),
+    ("조회공시요구(풍문또는보도)", "inquiry", "high"),
+    ("조회공시요구(풍문또는보도)에대한답변(부인)", "inquiry", "high"),
+    ("[기재정정]증권신고서(합병)", "merger_split", "high"),
+    ("최대주주등소유주식변동신고서", "holder_change", "medium"),  # '최대주주변경'과 다름
+    ("신규시설투자등(자율공시)", "facility_investment", "medium"),
+    ("대표이사(대표집행임원)변경(안내공시)", "ceo_change", "medium"),
+    ("대규모기업집단현황공시[분기별공시(대표회사용)]", "group_disclosure", "low"),
+    ("영업(잠정)실적(공정공시)              ", "earnings", "high"),
+])
+def test_real_title_formats(dhome, title, cat, imp):
+    out, meta = classify.classify([disc("1", "A", "1", E1, title)], fake_label("other"))
+    assert (out[0]["category"], out[0]["importance"], out[0]["classified_by"]) == (cat, imp, "rule")
+
+
+def test_unclassified_listed_not_buried(dhome):
+    """규칙·LLM 모두 실패한 공시는 '그 외' 건수에 묻히지 않고 제목이 보인다."""
+    from rebal.disclosure import briefing
+    items, _ = classify.classify([disc("1", "테스트전자", "1", E1, "처음보는양식"),
+                                  disc("1", "테스트전자", "1", E2, "임원ㆍ주요주주특정증권등소유상황보고서")],
+                                 lambda s, u: (None, {"status": "api_error"}))
+    analysis = {"items": items, "meta": {"n_companies": 1, "range": "x",
+                                         "classify": {"n_rule": 1, "n_llm": 0, "n_unclassified": 1}}}
+    _, body = briefing.compose("2026-12-07", analysis, {}, "R")
+    assert "## 미분류" in body and "처음보는양식" in body and "- 1건 (임원" in body
+
+
 # ---------- 수치 ----------
 
 def test_rights_offering_dilution_by_hand():
