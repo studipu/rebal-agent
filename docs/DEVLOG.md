@@ -39,6 +39,7 @@
 | 16 | 웹 화면: 결재 데스크 | `0865a8f` |
 | 17 | 저장소(GitHub 비공개)와 CI 준비 (F0) | `76d767e` |
 | 18 | 특정 회사 언급 제거 (이력 포함) | `a057e9a` |
+| 19 | F1: DB 기반 (SQLAlchemy·Alembic·PostgreSQL) | PR `f1-db` |
 
 **주의: 1~10단계의 파일 경로는 11단계 이전 기준이다.** 11단계에서 폴더를 나눴으므로 지금 코드에서는 아래 위치에 있다.
 
@@ -423,6 +424,37 @@ uv run pytest -q
 **확인**: `git grep -E "채용|공고|면접|우대|지원서"` 결과 없음. ruff 통과, pytest 94 passed.
 
 **이력 정리**: 사용자 확인 후 `git filter-repo --replace-text`로 예전 커밋의 회사명까지 지우고 강제 push. 모든 커밋 해시가 바뀌어 이 문서의 커밋 표를 새 해시로 고쳤다. 작업 전 전체 이력을 bundle 로 백업.
+---
+
+### 19. F1: DB 기반 (run·결재·실행 기록을 DB 로)
+
+**왜**: 파일 저장은 동시에 여러 프로세스가 쓰면 덮어쓰기가 생기고, "승인 대기만" 같은 조회가 느리며, 다음 단계(api 서버 + 워커)가 같은 데이터를 함께 써야 한다. 설계: `docs/fullstack_design.md` 3장. 개념 설명: `docs/fullstack_learning.md` F1.
+
+**한 일**
+- `rebal/db/` 새 패키지
+  - `models.py`: 테이블 6개 — `runs`, `run_steps`, `approvals`, `approval_events`, `audit_events`, `disclosure_seen`. JSON 열은 PostgreSQL 에서 JSONB.
+  - `session.py`: 접속 주소(`REBAL_DATABASE_URL`, 없으면 SQLite `state/rebal.db`), 트랜잭션(`session_scope`), 처음 연결할 때 Alembic 마이그레이션 자동 적용.
+  - `repo.py`: 저장소 계층. **예전 json 파일과 같은 모양의 dict** 를 주고받아 업무 코드·기존 테스트가 거의 그대로 동작.
+  - `importer.py` + `python -m rebal.db status | import-files | reset --yes`.
+- Alembic: `alembic.ini`, `migrations/env.py`, 첫 마이그레이션 `0001_initial_tables` (autogenerate 로 만들고 읽기 쉬운 ID 로 바꿈. 자동 생성 코드의 `Text()` import 누락 버그를 고침).
+- 업무 코드 교체: `core/runs.py`(run.json → runs·run_steps), `core/approval.py`(approval.json → approvals·approval_events), `core/audit.py`(audit.jsonl → audit_events), `disclosure/service.py`(dart_seen.json → disclosure_seen, 예전 파일은 처음 읽을 때 자동 이전 후 `.imported` 로 이름 변경), 웹 화면의 목록·날짜 조회.
+- 결재 이력은 **추가만**: 저장할 때 이미 저장된 개수 뒤의 새 항목만 넣는다. 예전 이력을 고친 dict 를 넘겨도 바뀌지 않음(테스트).
+- run_id 순번은 DB 와 폴더를 둘 다 본다 → DB 이전 전 폴더와 겹치지 않음.
+- `docker-compose.yml`: 지금은 `db`(postgres:17) 하나, 127.0.0.1 에서만 접속.
+- CI: SQLite·PostgreSQL **두 DB 에서 같은 테스트** (matrix), PostgreSQL 쪽에서 `alembic check`(모델과 마이그레이션 불일치 검사).
+- hook: DB 클라이언트로 결재 테이블 직접 수정, DB 초기화 명령, DB 파일 삭제 차단 (+ 테스트 8개, "스크립트 파일 안에서 하면 못 막는다"는 한계도 테스트로 명시).
+- `scripts/reset_demo.sh`: PostgreSQL 이면 DB 도 비움.
+- 이 컴퓨터의 기존 기록 이전: `import-files` → run 5, 결재 4, 실행 기록 40줄. 원본 파일은 읽기만 함 (approval.json 은 사람만 고치는 파일). 웹 화면이 이전과 같은 상태(승인 대기 4, 차단 1)를 DB 에서 읽는 것 확인.
+
+**하지 않은 것**: 사용자·역할(F2), 작업 큐·산출 파일 목록 테이블(F3). 설계의 `artifacts` 표는 파일을 실제로 등록하는 F3 에서 만든다.
+
+**문제와 해결**
+- Docker Desktop 이 꺼져 있어 compose 실패 → 앱 실행 후 재시도.
+- PostgreSQL 에서 1개 실패: 테스트가 `state/` 폴더가 있다고 가정(SQLite 일 때만 생김) → 테스트에서 폴더를 만들도록 수정. **두 DB 에서 돌려야 하는 이유를 바로 보여 준 사례.**
+- 내 Bash 명령(문서 수정 스크립트에 차단 키워드가 들어 있었음)이 새 hook 에 두 번 막힘 → Edit 도구·스크립트 파일로 수정. hook 이 동작한다는 확인이자, 문자열 검사라 정상 작업도 막을 수 있다는 한계의 예.
+
+**확인**: `uv run pytest -q` 111 passed (SQLite 약 3초), 같은 테스트 PostgreSQL 에서 111 passed, `alembic check` 변경 없음, ruff 통과.
+
 ---
 
 ### 남은 확인 / 다음 할 일

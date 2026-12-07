@@ -89,6 +89,13 @@
 | **Docker 이미지·컨테이너** | 프로그램과 실행 환경을 통째로 묶은 상자 / 그 상자를 실행한 것 | 이삿짐 상자 / 풀어 놓은 방 | `docker/Dockerfile.*` |
 | **Docker Compose** | 여러 컨테이너를 한 번에 띄우는 설정 | 이사 계획표 | `docker-compose.yml` |
 | **CI** | 코드를 올릴 때마다 자동으로 검사·테스트 | 자동 품질 검사 라인 | `.github/workflows/ci.yml` |
+| **SQLite** | 파일 하나로 된 가벼운 DB. 서버 없이 동작 | 개인 수첩 | 로컬 기본 `state/rebal.db` |
+| **기본키 (PK)** | 행을 하나로 특정하는 열 | 주민번호 | `runs.run_id` |
+| **외래키 (FK)** | 다른 테이블의 행을 가리키는 열. 없는 대상을 가리키지 못하게 막음 | 소속 부서 코드 | `run_steps.run_id → runs` |
+| **인덱스** | 특정 열로 빨리 찾기 위한 색인 | 책 뒤 찾아보기 | `approvals.status` |
+| **JSONB** | PostgreSQL 의 검색 가능한 JSON 저장 형식 | 구조가 자유로운 메모 칸 | `runs.meta` |
+| **저장소 (Repository)** | DB 읽기·쓰기 코드를 모아 둔 계층 | 장부 담당 창구 | `rebal/db/repo.py` |
+| **데이터 이전 (Migration of data)** | 예전 저장소의 데이터를 새 저장소로 옮기는 일 | 이사 짐 옮기기 | `python -m rebal.db import-files` |
 | **E2E 테스트** | 실제 브라우저로 사용자처럼 처음부터 끝까지 눌러 보는 테스트 | 모의 고객 | Playwright |
 
 ---
@@ -229,9 +236,81 @@ gh repo view --web                # 브라우저로 저장소 열기
 - Q. 린트 규칙을 일부 끈 이유는?
   A. 규칙은 팀의 합의다. FastAPI 관례(`Depends`)와 충돌하는 B008, 이 코드에선 소음인 B905 는 끄고, 이유를 설정 파일에 주석으로 남겼다.
 
-### F1. DB 기반 — *예정*
-- 배우는 것: 테이블 설계, ORM 모델, 마이그레이션, 저장소(repository) 계층, 트랜잭션. "파일에 저장"과 "DB에 저장"의 차이.
-- 확인 질문 예: 왜 승인 정보를 파일이 아니라 DB에 두나? 실행 기록을 "추가만" 가능하게 하는 이유는?
+### F1. DB 기반 — *완료 (DEVLOG 19단계, 브랜치 `f1-db`)*
+
+**한 문장 요약**: run·결재·실행 기록을 **파일(run.json, approval.json, audit.jsonl)에서 DB 테이블로** 옮겼다. 주문지·메일 같은 산출 파일은 그대로 폴더에 있다.
+
+**왜 옮기나 (파일 vs DB)**
+
+| | 파일 (전) | DB (후) |
+|---|---|---|
+| 동시에 둘이 쓰면 | 나중에 쓴 쪽이 앞의 내용을 덮어씀 | 트랜잭션이 한 건씩 안전하게 처리 |
+| "승인 대기인 것만" 찾기 | 모든 폴더를 열어 보며 찾음 | `WHERE status='pending_review'` 한 줄 |
+| 중간에 실패하면 | 반쯤 쓴 파일이 남을 수 있음 | 전부 취소(rollback) |
+| 구조가 바뀌면 | 옛 파일과 새 파일 모양이 섞임 | 마이그레이션으로 버전 관리 |
+| 여러 서버(api·worker)가 같이 쓰기 | 같은 디스크가 필요 | 네트워크로 같은 DB 에 접속 |
+
+**구조: 3층으로 나눴다**
+
+```
+업무 코드 (core/runs.py, core/approval.py, core/audit.py, disclosure/service.py)
+   │  "run 하나 읽어 줘" — SQL 을 모른다. 예전과 같은 모양의 dict 를 주고받는다
+   ▼
+저장소 (rebal/db/repo.py)          ← DB 를 만지는 코드는 전부 여기
+   │  ORM 객체로 읽고 쓰기
+   ▼
+모델·연결 (rebal/db/models.py, session.py) → SQLite 파일 또는 PostgreSQL
+```
+이렇게 나눈 덕에 **업무 코드와 기존 테스트 94개를 거의 고치지 않고** 저장 위치만 바꿀 수 있었다. 이것이 계층을 나누는 이유다.
+
+**지도 (읽는 순서)**
+1. `rebal/db/models.py` — 테이블 6개. 클래스 = 테이블, 속성 = 열. 각 클래스 설명에 "예전 어느 파일이었는지"가 적혀 있다.
+2. `migrations/versions/0001_initial_tables.py` — 위 모델로부터 Alembic 이 자동으로 만든 "테이블 만들기(upgrade)/지우기(downgrade)" 명령.
+3. `rebal/db/session.py` — 어느 DB 에 붙는지(`database_url`), 트랜잭션(`session_scope`), 처음 연결할 때 마이그레이션 적용(`ensure_schema`).
+4. `rebal/db/repo.py` — 저장소 함수들. `save_approval` 은 **이력을 뒤에 추가만** 하는 점을 보자.
+5. `rebal/core/runs.py` 의 `create`, `read_meta` — 파일 대신 저장소를 부르게 바뀐 곳 (`git show` 로 전후 비교 추천).
+6. `rebal/db/importer.py` — 예전 파일 기록을 DB 로 옮기는 일회성 이전.
+7. `tests/test_db.py` — 이 단계가 무엇을 보장하는지.
+
+**직접 해 보기**
+```bash
+uv run python -m rebal.db status                 # 어느 DB 인지, 테이블별 행 수
+uv run pytest -q                                 # 111 passed (SQLite)
+
+# PostgreSQL 로 같은 테스트 돌리기 (Docker Desktop 이 켜져 있어야 함)
+docker compose up -d db
+REBAL_DATABASE_URL=postgresql+psycopg://rebal:rebal@localhost:5432/rebal uv run pytest -q   # 111 passed
+
+# DB 안을 직접 들여다보기 (읽기만)
+docker compose exec db psql -U rebal -c '\dt'                      # 테이블 목록
+sqlite3 state/rebal.db "select run_id, status from approvals"     # 내 컴퓨터 SQLite 의 결재 상태
+
+# 마이그레이션 되돌리기/다시 적용 (빈 DB 에서 연습)
+REBAL_HOME=/tmp/mig uv run alembic upgrade head
+REBAL_HOME=/tmp/mig uv run alembic downgrade base
+```
+
+**망가뜨려 보기**
+- `rebal/db/repo.py` 의 `save_approval` 에서 `[len(a.events):]` 를 지우고 `uv run pytest tests/test_db.py -q` → 이력이 중복 저장되어 `test_approval_history_is_append_only` 가 실패한다.
+- `rebal/db/models.py` 의 `Run` 에 `memo: Mapped[str | None] = mapped_column(String(100))` 를 추가하고 (Postgres 켠 상태에서) `REBAL_DATABASE_URL=... uv run alembic check` → "새 변경이 있는데 마이그레이션이 없다"고 실패한다. 모델을 바꾸면 마이그레이션도 만들어야 한다는 규칙을 CI 가 강제하는 방법이다.
+
+**스스로 확인 질문**
+- Q. 왜 결재 정보를 파일이 아니라 DB 에 두나?
+  A. 동시에 여러 사람·프로세스가 쓰면 파일은 덮어쓰기가 생기고, "승인 대기 목록" 같은 조회가 느리다. DB 는 트랜잭션으로 한 건씩 안전하게 처리하고, 조건 조회가 빠르다. 다음 단계에서 api 서버와 워커가 동시에 쓰게 되므로 필수다.
+- Q. 결재 이력과 실행 기록을 "추가만" 하는 이유는?
+  A. 감사(audit) 기록은 나중에 "누가 언제 무엇을 했나"의 증거다. 고칠 수 있으면 증거가 되지 못한다. 지금은 코드로 추가만 하고, 이후에는 DB 권한으로 UPDATE/DELETE 자체를 막을 수 있다.
+- Q. 마이그레이션은 왜 필요한가? 테이블을 그냥 만들면 안 되나?
+  A. 운영 중인 DB 에는 데이터가 있어서 지우고 다시 만들 수 없다. 구조 변경을 "버전별 명령"으로 남기면 어느 DB 든 같은 순서로 최신 상태가 되고, 문제가 있으면 되돌릴 수 있다. 코드와 함께 git 으로 관리된다.
+- Q. 트랜잭션이란?
+  A. 여러 변경을 "전부 반영 아니면 전부 취소"로 묶는 단위. `session_scope()` 블록 안에서 오류가 나면 그 안의 변경이 하나도 남지 않는다 (`test_transaction_rolls_back_on_error`).
+- Q. 로컬은 SQLite, 운영은 PostgreSQL — 괜찮은가?
+  A. 차이가 있을 수 있어서 **CI 가 같은 테스트를 두 DB 에서 모두 돌린다.** SQLite 는 Docker 없이 빠르게 개발·시연하기 위한 선택이다. JSON 열은 PostgreSQL 에서 JSONB(검색 가능한 형식)로 저장된다.
+- Q. 저장소(repository) 계층을 따로 둔 이유는?
+  A. DB 를 만지는 코드를 한곳에 모으면, 저장 방식이 바뀌어도 업무 코드는 그대로다. 이번에 파일 → DB 로 바꿀 때 실제로 그 효과를 봤다.
+
+**이번 단계에서 하지 않은 것 (다음 단계로)**
+- 사용자·로그인·역할 (F2), 작업 큐와 산출 파일 목록 테이블 (F3).
+- 결재 테이블을 직접 고치는 우회는 아직 hook 문자열 검사로만 막는다 (스크립트 파일을 쓰면 못 막음 — 테스트에 한계로 적어 둠). F2 에서 서버 권한으로 바꾼다.
 
 ### F2. 인증·권한 — *예정*
 - 배우는 것: 비밀번호 해시, 세션 쿠키, API 토큰, 역할 기반 권한(RBAC), 4-eyes 규칙을 서버에서 강제하는 법.

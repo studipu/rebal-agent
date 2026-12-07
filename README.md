@@ -25,7 +25,7 @@ rebal/
 | 판단 기준은 설정 파일에 | 한도 `config/constraints.yaml`, 공시 중요도 `config/disclosure_rules.yaml`, 관심 종목 `config/watchlist.yaml`. LLM은 규칙에 안 걸린 공시의 **범주 라벨만** 고르고 중요도는 규칙이 정함 |
 | 에이전트는 데이터를 옮기지 않는다 | MCP 도구 사이에는 `run_id`만 오가고 결과는 run 폴더에 저장 |
 | 외부로 나가는 단계는 사람이 승인 | MCP에 승인 도구 없음 + `.claude/settings.json` deny + PreToolUse hook. 승인 시 파일 해시 기록, 이후 변경되면 내보내기 거부 |
-| 추적·재현 가능 | `run.json`에 입력 해시·설정 스냅숏·코드 버전, 모든 도구 호출은 `audit.jsonl`, DART 원본 응답은 `raw/`에 저장해 네트워크 없이 재분석 |
+| 추적·재현 가능 | DB(`runs`)에 입력 해시·설정 스냅숏·코드 버전, 모든 도구 호출은 `audit_events` 테이블, DART 원본 응답은 `raw/`에 저장해 네트워크 없이 재분석 |
 
 ## 실행
 
@@ -34,6 +34,8 @@ uv sync
 cp .env.example .env        # ANTHROPIC_API_KEY(선택), DART_API_KEY(기능 2) 입력
 uv run pytest -q            # 테스트 (네트워크·API 키 없이 동작)
 ```
+
+저장소: 기본은 SQLite 파일(`state/rebal.db`)이라 Docker 없이 동작합니다. PostgreSQL 을 쓰려면 `docker compose up -d db` 후 `.env` 에 `REBAL_DATABASE_URL=postgresql+psycopg://rebal:rebal@localhost:5432/rebal`. 테이블 구조는 Alembic 마이그레이션(`migrations/`)으로 관리하고, 처음 연결할 때 자동 적용됩니다. `uv run python -m rebal.db status` 로 확인.
 
 ### 기능 1: 리밸런싱
 
@@ -73,7 +75,7 @@ uv run python -m rebal.web          # http://127.0.0.1:8765 이 브라우저로 
 | 공시 브리핑 | 기준일·수집 범위를 고르고 버튼 하나로 수집 → 분류 → 초안. 단계별 결과가 바로 보임 |
 | 리밸런싱 주문 | 펀드별 이탈 현황, "주문 만들기"로 계산 → 한도 → 검증 → 주문지 → 메일. 차단되면 사유 표시 |
 | 문서 상세 | 결재 대상 **원문 그대로**(브리핑 markdown, 주문 메일) + 결재란(승인 시 도장) + 결재 기록·파일 지문 |
-| 실행 기록 | audit.jsonl. 에이전트·스크립트·사람(터미널/화면) 구분 |
+| 실행 기록 | DB 실행 기록(`audit_events`). 에이전트·스크립트·사람(터미널/화면) 구분 |
 
 - 이 컴퓨터에서만 열린다. 상태를 바꾸는 요청은 서버 시작 때 만든 토큰과 Origin을 확인한다 (다른 사이트의 몰래 요청 차단).
 - 화면에서 한 승인은 실행 기록에 `human-web`으로 남는다. 에이전트는 MCP에 승인 도구가 없고, hook이 이 서버의 결재 주소 호출과 승인 함수 직접 호출을 막는다.
@@ -94,12 +96,13 @@ uv run python -m rebal.approval status  <run_id>
 uv run python -m rebal.approval approve <run_id> --by 홍길동 --comment "확인"
 ```
 
-## 테스트가 확인하는 것 (`tests/`, 94개)
+## 테스트가 확인하는 것 (`tests/`, 111개, CI 에서 SQLite·PostgreSQL 둘 다)
 
 - 리밸런싱: 원본 파일 함정(cp949, `A001230`, 앞자리 0), 현금 부족 시 축소·잉여 배정 순서, 한도·검증 실패 시 주문지 없음, 에이전트가 점검을 건너뛰어도 차단
 - 공시: DART 상태 코드(013 빈 결과, 020·010 오류), 페이지 넘김, 이미 본 공시 제외, 규칙 분류·정정 접두어, 미분류만 LLM·범주 밖 답은 other, 희석률 손 계산 비교, 저장된 원본으로 네트워크 없이 재분석
 - 문장: 표에 없는 숫자(`약 2.4억`, `30% 하락`) 반려 → 재생성 → 템플릿, 없는 placeholder 반려, API 키 없을 때 템플릿
-- 승인: 승인 전 내보내기 거부, 승인 후 파일 변조 시 invalidated, hook이 승인 CLI·approval.json 수정·웹 결재 주소 호출 차단
+- 승인: 승인 전 내보내기 거부, 승인 후 파일 변조 시 invalidated, hook이 승인 CLI·결재 기록(DB) 직접 수정·DB 초기화·웹 결재 주소 호출 차단
+- DB: 마이그레이션 올리기·되돌리기, 트랜잭션 롤백, 결재 이력은 추가만, 예전 파일 기록 이전(원본 파일은 안 고침, 두 번 실행해도 중복 없음)
 - 웹: 토큰 없는 요청·다른 사이트 Origin 거부, 차단된 펀드는 승인 불가, 내려받기는 정해진 파일만, 화면 승인은 human-web으로 기록
 
 ## 가정과 한계
