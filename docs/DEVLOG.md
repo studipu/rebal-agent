@@ -37,6 +37,7 @@
 | 14 | DART 실데이터 첫 실행과 규칙 보정 | `1243892` |
 | 15 | 반려 공시 재등장, 재분석 시 규칙 기록 | `984d069` |
 | 16 | 웹 화면: 결재 데스크 | `1953555` |
+| 17 | 저장소(GitHub 비공개)와 CI 준비 (F0) | `55f55e0` |
 
 **주의: 1~10단계의 파일 경로는 11단계 이전 기준이다.** 11단계에서 폴더를 나눴으므로 지금 코드에서는 아래 위치에 있다.
 
@@ -391,7 +392,22 @@ uv run pytest -q
 - **선택** (질문으로 확인): 프론트 React + TypeScript, DB PostgreSQL + Docker Compose, 범위는 로컬 Docker + GitHub Actions CI. 클라우드 공개 배포는 나중에 따로 결정.
 - **왜 이 구성**: 채용 시장에서 가장 흔한 조합이고, 이 프로젝트의 약점(브라우저가 파이프라인을 돌림, 승인자 이름 아무나 입력, hook 문자열 검사의 한계)을 실제 백엔드 구조로 풀 수 있다. 핵심 이야기: **에이전트가 할 수 없는 일을 서버 권한(서비스 계정·역할·4-eyes)으로 막는다.**
 - **문서**: 설계 `docs/fullstack_design.md`, 학습 가이드 `docs/fullstack_learning.md`. 단계 F1~F8, 각 단계마다 DEVLOG + 학습 노트 + 커밋.
-- GitHub 저장소 생성·push 는 외부 공개 행위라 F7 직전에 확인을 받는다.
+- GitHub 저장소 생성·push 는 외부 공개 행위라 확인을 받는다 → 아래 17단계에서 확인 후 생성.
+
+### 17. 저장소와 CI 준비 (F0)
+
+**왜 F1 전에**: 단계마다 브랜치 → PR → 자동 검사 → 합치기로 진행하면 실무 흐름을 그대로 경험하고, 단계별 PR 이 "무엇을 왜 바꿨는지" 기록이 된다. 계획(F7)의 CI 일부를 앞당겼다.
+
+**한 일**
+- 올리기 전 점검: 이력 전체에 `.env`·PDF·실데이터(`outputs/`·`data/`·`state/`)가 한 번도 커밋되지 않았음을 확인. 지원 회사명은 SPEC·DEVLOG 에 1회씩 (비공개라 유지, 공개 전 재검토).
+- 사용자 확인 후 **비공개** 저장소 `studipu/rebal-agent` 생성, 기존 이력 전체 push. 기본 브랜치를 `master` → `main` 으로 변경.
+- ruff 프로젝트 설정 추가: 개인 전역 설정(규칙이 매우 많음) 대신 프로젝트 규칙(E/F/I/B/UP)을 `pyproject.toml`에 고정해 로컬과 CI가 같은 기준으로 검사. B008(FastAPI `Depends` 관례), B905(소음)는 끄고 이유를 주석으로. 프롬프트·도구 설명·fixture 파일만 줄 길이 예외.
+- 린트로 고친 것: 쓰지 않는 import, import 정렬, 웹 서버의 예외 연결(`raise ... from e`: 원래 오류를 숨기지 않게).
+- `.github/workflows/ci.yml`: push·PR 마다 `uv sync --locked` → `ruff` → `pytest` (LLM 끔).
+
+**확인**: `uvx ruff check .` 통과, `uv run pytest -q` 94 passed, GitHub Actions 첫 실행 **success (20초)**.
+
+**앞으로의 진행 방식**: F1부터 `f1-db` 같은 브랜치에서 작업 → PR 생성 → CI 통과 확인 → 사용자가 PR 을 보고 합치기(merge). PR 설명에 DEVLOG 단계와 학습 노트 위치를 적는다.
 
 ---
 
