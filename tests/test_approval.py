@@ -77,6 +77,10 @@ def _hook(event: dict) -> int:
     ({"tool_name": "Write", "tool_input": {"file_path": "/p/outputs/2026-12-10/r/approval.json"}}, True),
     ({"tool_name": "Edit", "tool_input": {"file_path": "/p/outbox/r.eml"}}, True),
     ({"tool_name": "Edit", "tool_input": {"file_path": "/p/rebal/engine.py"}}, False),
+    # 웹 화면 추가 후 막는 우회 경로
+    ({"tool_name": "Bash", "tool_input": {"command": "uv run python -c \"from rebal.core import approval; approval.decide('R','approve','me')\""}}, True),
+    ({"tool_name": "Bash", "tool_input": {"command": "curl -X POST http://127.0.0.1:8765/api/runs/R/decision -d '{}'"}}, True),
+    ({"tool_name": "Bash", "tool_input": {"command": "curl http://127.0.0.1:8765/api/runs"}}, False),
 ])
 def test_guard_hook(event, blocked):
     assert (_hook(event) == 2) is blocked

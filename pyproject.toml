@@ -12,6 +12,8 @@ dependencies = [
     "mcp>=1.10",
     "python-dotenv>=1.0",
     "httpx>=0.29.0",
+    "fastapi>=0.165.2",
+    "uvicorn>=0.55.0",
 ]
 
 [dependency-groups]
@@ -23,6 +25,9 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 include = ["rebal*", "rebal_mcp*"]
+
+[tool.setuptools.package-data]
+"rebal.web" = ["static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

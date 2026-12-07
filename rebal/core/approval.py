@@ -79,7 +79,8 @@ def create_pending(run_id: str, files: dict[str, str], export_file: str) -> dict
     return data
 
 
-def decide(run_id: str, decision: str, by: str, comment: str = "") -> dict:
+def decide(run_id: str, decision: str, by: str, comment: str = "", channel: str = "cli") -> dict:
+    """사람의 결정. channel: cli(터미널) / web(로컬 웹 화면). 로그 actor 가 human-<channel> 로 남는다."""
     if decision not in ("approve", "reject"):
         raise ApprovalError("decision은 approve 또는 reject")
     if not by.strip():
@@ -96,9 +97,10 @@ def decide(run_id: str, decision: str, by: str, comment: str = "") -> dict:
         raise ApprovalError(f"{run_id}: 초안 생성 후 파일이 바뀜. 다시 생성할 것")
     data.update(status="approved" if decision == "approve" else "rejected", reviewer=by,
                 decided_at=_now(), comment=comment)
-    data["history"].append({"at": data["decided_at"], "event": data["status"], "by": by, "comment": comment})
+    data["history"].append({"at": data["decided_at"], "event": data["status"], "by": by, "comment": comment,
+                            "channel": channel})
     _write(run_id, data)
-    audit.log(runs.asof_of(run_id), f"approval.{decision}", "human-cli",
+    audit.log(runs.asof_of(run_id), f"approval.{decision}", f"human-{channel}",
               {"run_id": run_id, "by": by}, {"status": data["status"]})
     return data
 
