@@ -54,7 +54,7 @@ def check(plan: Plan, compliance_cfg: dict) -> dict:
 
 
 def report_rows(fund_id: str, asof: str, result: dict) -> list[dict]:
-    """보고용 형식 (펀드·규칙·값·한도·판정). 공고 ④ '보고 데이터 작성·검증'과 연결되는 산출물."""
+    """보고용 형식 (펀드·규칙·값·한도·판정). '보고 데이터 작성·검증' 업무와 연결되는 산출물."""
     rows = []
     for r in result["results"]:
         if r["details"]:

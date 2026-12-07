@@ -10,6 +10,6 @@ data/
 outputs/
 outbox/
 state/
-# 채용공고 원문은 저장소에 올리지 않는다
+# 개인 참고 자료(PDF)는 저장소에 올리지 않는다
 *.pdf
 *.egg-info/

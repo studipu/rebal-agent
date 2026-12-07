@@ -248,7 +248,7 @@ push / PR
  └─ e2e: compose up → playwright (main 브랜치)
 ```
 
-- GitHub 저장소 생성과 push 는 **외부로 공개되는 행위라 진행 전에 확인을 받는다** (비공개 저장소 권장). 채용 공고 PDF, `.env`, 산출물은 `.gitignore`로 계속 제외.
+- GitHub 저장소 생성과 push 는 **외부로 공개되는 행위라 진행 전에 확인을 받는다** (비공개 저장소 권장). 개인 참고 자료(PDF), `.env`, 산출물은 `.gitignore`로 계속 제외.
 
 ---
 

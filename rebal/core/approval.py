@@ -1,4 +1,4 @@
-"""승인 게이트 — 공통 (SPEC 9장). 공고의 "※ 외부로 나가는 단계는 담당자의 검토와 승인"을 코드로 보장한다.
+"""승인 게이트 — 공통 (SPEC 9장). "외부로 나가는 단계는 담당자의 검토와 승인"을 코드로 보장한다.
 
 상태: pending_review → approved | rejected,  approved → invalidated (승인 후 파일이 바뀐 경우)
 

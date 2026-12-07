@@ -79,7 +79,7 @@ def write_order_sheet(run_dir: Path, plan: Plan, comp_result: dict, val_result: 
             cell.number_format = "@"
         xw.book.properties.creator = "rebal-agent"
 
-    # 보고용 한도 점검 csv (공고 ④ 연결)
+    # 보고용 한도 점검 csv (보고 데이터 업무)
     with open(run_dir / "compliance_report.csv", "w", encoding="utf-8-sig", newline="") as f:
         rows = comp.report_rows(p.fund_id, p.asof.isoformat(), comp_result)
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
