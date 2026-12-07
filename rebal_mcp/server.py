@@ -1,4 +1,8 @@
-"""rebal MCP 서버 (SPEC 13장). rebal.service 함수들을 MCP 도구로 노출한다.
+"""rebal MCP 서버 (SPEC 13장, 23장). 두 업무 기능과 공통 도구를 MCP 도구로 노출한다.
+
+- 기능 1 리밸런싱: read_portfolio … draft_order_email
+- 기능 2 공시 모니터링: fetch_disclosures, analyze_disclosures, draft_briefing
+- 공통: get_run_status, export_approved, get_audit_log
 
 실행: uv run python -m rebal_mcp.server   (stdio)
 등록: 저장소 루트의 .mcp.json (Claude Code가 프로젝트를 열 때 자동 인식)
@@ -11,12 +15,14 @@ from __future__ import annotations
 from mcp.server.mcpserver import MCPServer
 
 from rebal.core import tools
+from rebal.disclosure import service as disclosure
+from rebal.disclosure.dart import DartError
 from rebal.rebalancing import service
 from rebal.rebalancing.adapters.common import AdapterError
 
-INSTRUCTIONS = """운용사 리밸런싱 주문 업무 도구.
+INSTRUCTIONS = """운용사 업무 도구: 리밸런싱 주문(가상 데이터), 관심 종목 공시 모니터링(실제 DART).
 - 도구가 돌려준 숫자만 인용하고, 직접 계산·반올림·합산하지 말 것.
-- 주문 데이터는 run_id로 연결된다. 주문 내용을 다음 도구에 직접 넘기지 말 것.
+- 업무 데이터는 run_id로 연결된다. 주문·공시 내용을 다음 도구에 직접 넘기지 말 것.
 - refused=true 응답(한도 위반·검증 실패)은 우회하지 말고 사유를 그대로 보고할 것. 목표 비중이나 설정을 고쳐 다시 돌리지 말 것.
 - 승인·발송은 사람의 일이다. 승인 도구는 없다."""
 
@@ -26,9 +32,11 @@ mcp = MCPServer(name="rebal", instructions=INSTRUCTIONS)
 def _safe(fn, *args, **kwargs) -> dict:
     try:
         return fn(*args, **kwargs)
-    except (FileNotFoundError, KeyError, ValueError, AdapterError) as e:
+    except (FileNotFoundError, KeyError, ValueError, AdapterError, DartError) as e:
         return {"error": True, "type": type(e).__name__, "message": str(e)}
 
+
+# ---------------- 기능 1: 리밸런싱 ----------------
 
 @mcp.tool()
 def read_portfolio(fund_id: str = "all", asof: str | None = None) -> dict:
@@ -65,6 +73,28 @@ def draft_order_email(run_id: str) -> dict:
     """증권사 주문 메일 초안(.eml, 주문지 첨부)을 만들고 승인 상태를 pending_review로 둔다. 발송하지 않는다."""
     return _safe(service.draft_order_email, run_id=run_id)
 
+
+# ---------------- 기능 2: 공시 모니터링 ----------------
+
+@mcp.tool()
+def fetch_disclosures(date: str | None = None, lookback_days: int = 1) -> dict:
+    """config/watchlist.yaml 관심 종목의 DART 공시 목록을 수집해 run으로 저장한다. date는 YYYY-MM-DD(생략 시 오늘), lookback_days일 전부터. 이미 브리핑한 공시는 제외한다."""
+    return _safe(disclosure.fetch_disclosures, date=date, lookback_days=lookback_days)
+
+
+@mcp.tool()
+def analyze_disclosures(run_id: str) -> dict:
+    """공시를 규칙으로 분류(미분류만 LLM 라벨)하고, 중요 공시는 DART 구조화 API에서 핵심 수치(희석률 등)를 추출한다."""
+    return _safe(disclosure.analyze_disclosures, run_id=run_id)
+
+
+@mcp.tool()
+def draft_briefing(run_id: str) -> dict:
+    """아침 브리핑 초안(markdown)을 만들고 승인 상태를 pending_review로 둔다. 배포하지 않는다."""
+    return _safe(disclosure.draft_briefing, run_id=run_id)
+
+
+# ---------------- 공통 ----------------
 
 @mcp.tool()
 def get_run_status(run_id: str) -> dict:

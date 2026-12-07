@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- macOS launchd 예시: 평일 07:30 공시 브리핑 초안 생성. 경로를 본인 환경에 맞게 바꾼 뒤
+     ~/Library/LaunchAgents/com.rebal.brief.plist 로 복사하고 `launchctl load` 한다.
+     브리핑은 pending_review 로 끝나고, 승인은 출근 후 사람이 한다. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.rebal.brief</string>
+  <key>WorkingDirectory</key><string>/PATH/TO/rebal-agent</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/PATH/TO/uv</string><string>run</string><string>python</string>
+    <string>-m</string><string>rebal.cli</string><string>brief</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <array>
+    <dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>7</integer><key>Minute</key><integer>30</integer></dict>
+    <dict><key>Weekday</key><integer>2</integer><key>Hour</key><integer>7</integer><key>Minute</key><integer>30</integer></dict>
+    <dict><key>Weekday</key><integer>3</integer><key>Hour</key><integer>7</integer><key>Minute</key><integer>30</integer></dict>
+    <dict><key>Weekday</key><integer>4</integer><key>Hour</key><integer>7</integer><key>Minute</key><integer>30</integer></dict>
+    <dict><key>Weekday</key><integer>5</integer><key>Hour</key><integer>7</integer><key>Minute</key><integer>30</integer></dict>
+  </array>
+  <key>StandardOutPath</key><string>/PATH/TO/rebal-agent/state/brief.log</string>
+  <key>StandardErrorPath</key><string>/PATH/TO/rebal-agent/state/brief.log</string>
+</dict>
+</plist>
