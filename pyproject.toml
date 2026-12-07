@@ -1,0 +1,27 @@
+[project]
+name = "rebal-agent"
+version = "0.1.0"
+description = "운용사 리밸런싱 주문 자동화 에이전트 (가상 데이터 사이드 프로젝트)"
+requires-python = ">=3.12"
+dependencies = [
+    "pandas>=2.2",
+    "openpyxl>=3.1",
+    "pyyaml>=6.0",
+    "pydantic>=2.7",
+    "anthropic>=0.70",
+    "mcp>=1.10",
+    "python-dotenv>=1.0",
+]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["rebal*", "rebal_mcp*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
