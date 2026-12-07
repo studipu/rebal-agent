@@ -3,6 +3,9 @@
 모든 테스트는 임시 폴더를 프로젝트 루트(REBAL_HOME)로 삼는다.
 config/ 를 복사하고 make_data 로 데이터를 새로 만들어, 실제 outputs/ 와 data/ 를 건드리지 않는다.
 LLM은 기본으로 끈다 (REBAL_LLM_DISABLED=1). LLM 동작은 가짜 함수를 주입해 테스트한다.
+
+DB: 기본은 임시 폴더 안의 새 SQLite 파일(state/rebal.db)이라 테스트끼리 섞이지 않는다.
+REBAL_DATABASE_URL 로 PostgreSQL 을 주면(CI) 모든 테스트가 한 DB 를 같이 쓰므로, 시작할 때마다 비운다.
 """
 
 from __future__ import annotations
@@ -26,7 +29,20 @@ def home(tmp_path, monkeypatch):
     import make_data
 
     make_data.main([])
+    from rebal.db import session
+
+    session.reset_all()
     return tmp_path
+
+
+@pytest.fixture
+def drafted(home):
+    """주문 메일 초안까지 만든(승인 대기) FUND-B run."""
+    from rebal.rebalancing import service
+
+    run_id, _ = run_until_sheet("FUND-B")
+    service.draft_order_email(run_id)
+    return run_id
 
 
 @pytest.fixture

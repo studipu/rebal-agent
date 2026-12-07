@@ -3,7 +3,9 @@
 상태: pending_review → approved | rejected,  approved → invalidated (승인 후 파일이 바뀐 경우)
 
 - 승인/반려는 사람만 한다: CLI로만 가능하고 MCP 도구에는 승인 기능이 없다.
-  .claude/settings.json 과 PreToolUse hook 이 에이전트의 CLI 실행·approval.json 수정을 막는다.
+  .claude/settings.json 과 PreToolUse hook 이 에이전트의 CLI 실행·DB 직접 수정을 막는다.
+  (F2 에서 서버의 역할 권한으로 바뀐다: docs/fullstack_design.md 4장)
+- 결재 상태는 DB(approvals, approval_events)에 저장한다. 예전에는 run 폴더의 approval.json.
 - 초안을 만들 때 검토 대상 파일을 등록하고, 결정·내보내기 직전에 sha256 을 다시 계산해 다르면 거부한다.
 - 어떤 기능의 초안이든(주문 메일, 공시 브리핑 …) 같은 게이트를 지난다.
 
@@ -20,19 +22,13 @@ import json
 import shutil
 import sys
 from datetime import datetime
-from pathlib import Path
 
+from ..db import repo
 from . import audit, paths, runs
-
-APPROVAL_FILE = "approval.json"
 
 
 class ApprovalError(RuntimeError):
     pass
-
-
-def _path(run_id: str) -> Path:
-    return runs.run_dir(run_id) / APPROVAL_FILE
 
 
 def _hashes(run_id: str, names: dict[str, str]) -> dict:
@@ -41,12 +37,13 @@ def _hashes(run_id: str, names: dict[str, str]) -> dict:
 
 
 def read(run_id: str) -> dict | None:
-    p = _path(run_id)
-    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+    """결재 상태 (DB approvals + approval_events). 예전 approval.json 과 같은 모양의 dict."""
+    runs.run_dir(run_id)  # 형식 검사
+    return repo.get_approval(run_id)
 
 
 def _write(run_id: str, data: dict) -> None:
-    _path(run_id).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    repo.save_approval({**data, "run_id": run_id})
 
 
 def _now() -> str:

@@ -25,7 +25,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from ..core import approval, audit, paths, runs, tools
+from ..core import approval, audit, runs, tools
 from ..disclosure import service as disclosure
 from ..rebalancing import service as rebalancing
 from ..rebalancing.adapters.common import AdapterError
@@ -125,9 +125,7 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 @app.get("/api/runs")
 def list_runs():
     out = []
-    root = paths.outputs_dir()
-    for f in sorted(root.glob("*/*/run.json")):
-        meta = json.loads(f.read_text(encoding="utf-8"))
+    for meta in runs.list_all():
         rid = meta["run_id"]
         a = approval.read(rid)
         out.append({"run_id": rid, "kind": meta.get("kind"), "asof": meta["asof"],
@@ -188,7 +186,7 @@ def funds():
 
 @app.get("/api/audit")
 def audit_log(date: str | None = None):
-    days = sorted((p.name for p in paths.outputs_dir().glob("*") if (p / "audit.jsonl").exists()), reverse=True)
+    days = audit.days()
     day = date or (days[0] if days else None)
     return {"days": days, "date": day, "records": list(reversed(audit.read(day))) if day else []}
 

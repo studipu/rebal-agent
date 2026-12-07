@@ -1,5 +1,5 @@
 # 코드를 올릴 때마다(push, PR) 자동으로 검사한다.
-# 지금은 파이썬(린트 + 테스트)만. 풀스택 단계가 진행되면 DB·프론트·도커·E2E 작업을 추가한다 (docs/fullstack_design.md 11장).
+# 풀스택 단계가 진행되면 프론트·도커·E2E 작업을 추가한다 (docs/fullstack_design.md 11장).
 name: CI
 
 on:
@@ -13,10 +13,26 @@ concurrency:
 
 jobs:
   backend:
+    name: backend (${{ matrix.db }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        db: [sqlite, postgres]   # 같은 테스트를 두 DB 에서 (로컬 기본은 SQLite, 운영은 PostgreSQL)
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: rebal
+          POSTGRES_PASSWORD: rebal
+          POSTGRES_DB: rebal
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U rebal" --health-interval 2s --health-timeout 3s --health-retries 20
     env:
       REBAL_LLM_DISABLED: "1"   # CI 에서는 Claude API 를 부르지 않는다 (테스트는 가짜 함수 사용)
+      REBAL_DATABASE_URL: ${{ matrix.db == 'postgres' && 'postgresql+psycopg://rebal:rebal@localhost:5432/rebal' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -26,5 +42,8 @@ jobs:
         run: uv sync --locked
       - name: 린트 (ruff)
         run: uvx ruff check .
+      - name: 마이그레이션 검사 (모델과 마이그레이션이 일치하는지)
+        if: matrix.db == 'postgres'
+        run: uv run alembic upgrade head && uv run alembic check
       - name: 테스트 (pytest)
         run: uv run pytest -q

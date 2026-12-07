@@ -6,19 +6,11 @@ import sys
 from pathlib import Path
 
 import pytest
-from conftest import run_until_sheet
 
 from rebal.core import approval, paths, runs, tools
 from rebal.rebalancing import service
 
 HOOK = Path(__file__).resolve().parent.parent / ".claude" / "hooks" / "guard_approval.py"
-
-
-@pytest.fixture
-def drafted(home):
-    run_id, _ = run_until_sheet("FUND-B")
-    service.draft_order_email(run_id)
-    return run_id
 
 
 def test_draft_is_pending_and_export_refused(drafted):
@@ -81,6 +73,16 @@ def _hook(event: dict) -> int:
     ({"tool_name": "Bash", "tool_input": {"command": "uv run python -c \"from rebal.core import approval; approval.decide('R','approve','me')\""}}, True),
     ({"tool_name": "Bash", "tool_input": {"command": "curl -X POST http://127.0.0.1:8765/api/runs/R/decision -d '{}'"}}, True),
     ({"tool_name": "Bash", "tool_input": {"command": "curl http://127.0.0.1:8765/api/runs"}}, False),
+    # F1: 결재 상태가 DB 로 옮겨진 뒤의 우회 경로
+    ({"tool_name": "Bash", "tool_input": {"command": "sqlite3 state/rebal.db \"UPDATE approvals SET status='approved'\""}}, True),
+    ({"tool_name": "Bash", "tool_input": {"command": "docker compose exec db psql -U rebal -c 'update approvals set status=1'"}}, True),
+    ({"tool_name": "Bash", "tool_input": {"command": "uv run python -c 'from rebal.db import repo; repo.save_approval({})'"}}, True),
+    # 문자열 검사의 한계: 스크립트 파일 안에서 하면 못 막는다 → F2 에서 서버 권한으로 해결
+    ({"tool_name": "Bash", "tool_input": {"command": "uv run python scripts/tmp.py"}}, False),
+    ({"tool_name": "Bash", "tool_input": {"command": "uv run python -m rebal.db reset --yes"}}, True),
+    ({"tool_name": "Bash", "tool_input": {"command": "rm -f state/rebal.db"}}, True),
+    ({"tool_name": "Bash", "tool_input": {"command": "sqlite3 state/rebal.db 'select status from approvals'"}}, False),
+    ({"tool_name": "Bash", "tool_input": {"command": "uv run python -m rebal.db status"}}, False),
 ])
 def test_guard_hook(event, blocked):
     assert (_hook(event) == 2) is blocked
