@@ -9,9 +9,9 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, or_, select, update
 
-from .models import ApiToken, Approval, ApprovalEvent, AuditEvent, DisclosureSeen, Run, RunStep, User, UserSession
+from .models import ApiToken, Approval, ApprovalEvent, Artifact, AuditEvent, DisclosureSeen, Job, Run, RunStep, User, UserSession
 from .session import session_scope
 
 
@@ -33,12 +33,27 @@ def _now() -> datetime:
 
 def create_run(run_id: str, kind: str, asof: date, subject: str, created_at: datetime, code_version: str,
                meta: dict, steps: dict, created_by_id: int | None = None) -> None:
+    """run 을 바로 만든다 (CLI·MCP 처럼 단계를 직접 하나씩 부르는 경로). 상태는 incomplete 로 시작한다."""
     with session_scope() as s:
         run = Run(run_id=run_id, kind=kind, asof=asof, subject=subject, created_at=created_at,
-                  code_version=code_version, meta=meta, created_by_id=created_by_id)
+                  code_version=code_version, meta=meta, created_by_id=created_by_id, status="incomplete")
         for i, (k, v) in enumerate(steps.items()):
-            run.steps.append(RunStep(step=k, seq=i, value=v, updated_at=created_at))
+            run.steps.append(RunStep(step=k, seq=i, value=v, updated_at=created_at, status=_step_status(v),
+                                     finished_at=created_at))
         s.add(run)
+        s.flush()
+        sync_run_status(s, run_id)
+
+
+def fill_run(run_id: str, meta: dict, steps: dict) -> None:
+    """미리 만들어 둔(예약한) run 에 업무 내용을 채운다 (F3: API 가 run_id 를 먼저 주고, 워커가 나중에 채움)."""
+    with session_scope() as s:
+        run = s.get(Run, run_id)
+        if run is None:
+            raise FileNotFoundError(f"run 없음: {run_id}")
+        run.meta = meta
+    for k, v in steps.items():
+        set_step(run_id, k, v)
 
 
 def _run_dict(run: Run, users: dict[int, dict]) -> dict:
@@ -46,7 +61,94 @@ def _run_dict(run: Run, users: dict[int, dict]) -> dict:
     return {"run_id": run.run_id, "kind": run.kind, "asof": run.asof.isoformat(),
             "created_at": _iso(run.created_at), "code_version": run.code_version, **run.meta,
             "created_by_id": run.created_by_id, "created_by": users.get(run.created_by_id),
-            "steps": {st.step: st.value for st in run.steps}}
+            "status": run.status, "steps": {st.step: st.value for st in run.steps}}
+
+
+def _step_dict(st: RunStep) -> dict:
+    """단계 한 줄 (API·진행 상황 알림에 그대로 쓰는 모양)."""
+    return {"step": st.step, "seq": st.seq, "status": st.status, "started_at": _iso(st.started_at),
+            "finished_at": _iso(st.finished_at), "result": st.value, "error": st.error}
+
+
+def list_steps(run_id: str) -> list[dict]:
+    with session_scope() as s:
+        rows = s.scalars(select(RunStep).where(RunStep.run_id == run_id).order_by(RunStep.seq)).all()
+        return [_step_dict(st) for st in rows]
+
+
+def run_status(run_id: str) -> str | None:
+    with session_scope() as s:
+        return s.scalar(select(Run.status).where(Run.run_id == run_id))
+
+
+def list_runs_page(kind: str | None = None, status: str | None = None, after: tuple[datetime, str] | None = None,
+                   limit: int = 50) -> tuple[list[dict], tuple[datetime, str] | None]:
+    """run 목록 한 묶음 (최신순). 커서 페이지네이션.
+
+    after = 앞 묶음의 마지막 항목 (created_at, run_id). 그보다 "오래된" 것부터 limit 개를 준다.
+    "몇 번째부터(offset)" 대신 "어디 다음부터"로 넘기므로, 그 사이 새 run 이 생겨도 항목이 밀리거나 겹치지 않는다.
+    돌려주는 두 번째 값이 다음 묶음의 커서 (더 없으면 None).
+    """
+    with session_scope() as s:
+        q = select(Run)
+        if kind:
+            q = q.where(Run.kind == kind)
+        if status:
+            q = q.where(Run.status == status)
+        if after is not None:
+            ts, rid = after
+            q = q.where(or_(Run.created_at < ts, and_(Run.created_at == ts, Run.run_id < rid)))
+        rows = s.scalars(q.order_by(Run.created_at.desc(), Run.run_id.desc()).limit(limit + 1)).all()
+        more = len(rows) > limit
+        rows = rows[:limit]
+        users = _names(s, [r.created_by_id for r in rows])
+        items = [_run_dict(r, users) for r in rows]
+        nxt = (rows[-1].created_at, rows[-1].run_id) if more and rows else None
+        return items, nxt
+
+
+# run 상태값 (API 와 화면이 쓰는 이름). 앞의 둘은 "아직 진행 중", 나머지는 끝난 상태.
+ACTIVE_STATUSES = ("queued", "running")
+RUN_STATUSES = ACTIVE_STATUSES + ("refused", "failed", "done", "pending_review", "approved", "rejected", "invalidated",
+                                  "exported", "incomplete")
+
+
+def _step_status(value) -> str:
+    """단계를 직접 부르는 경로(CLI·MCP)에서 결과만 기록될 때의 단계 상태: 한도·검증 실패면 refused, 아니면 done."""
+    return "refused" if isinstance(value, dict) and value.get("passed") is False else "done"
+
+
+def compute_run_status(job_status: str | None, approval_status: str | None, exported: bool,
+                       step_statuses: list[str]) -> str:
+    """run 상태를 한 가지 규칙으로 정한다 (우선순위 순).
+
+    1. 결재 기록이 있으면 그 상태 (pending_review / approved / rejected / invalidated). 승인 후 내보냈으면 exported.
+    2. 작업(job)이 있으면 작업 상태 (queued / running / refused / failed / done).
+       done 은 "작업은 끝났지만 결재할 초안이 없음" (예: 새 공시 0건).
+    3. 둘 다 없으면(CLI·MCP 로 단계를 직접 부른 run): 막힌 단계가 있으면 refused, 아니면 incomplete.
+    """
+    if approval_status:
+        return "exported" if approval_status == "approved" and exported else approval_status
+    if job_status:
+        return job_status
+    if "refused" in step_statuses:
+        return "refused"
+    return "incomplete"
+
+
+def sync_run_status(s, run_id: str) -> str | None:
+    """작업·결재·단계 기록을 보고 runs.status 를 다시 계산해 저장한다. 상태를 바꾸는 곳마다 같은 세션 안에서 부른다."""
+    run = s.get(Run, run_id)
+    if run is None:
+        return None
+    s.flush()
+    job_status = s.scalar(select(Job.status).where(Job.run_id == run_id).order_by(Job.id.desc()).limit(1))
+    appr = s.get(Approval, run_id)
+    exported = appr is not None and s.scalar(select(func.count()).select_from(ApprovalEvent).where(
+        ApprovalEvent.run_id == run_id, ApprovalEvent.event == "exported")) > 0
+    step_statuses = list(s.scalars(select(RunStep.status).where(RunStep.run_id == run_id)))
+    run.status = compute_run_status(job_status, appr.status if appr else None, exported, step_statuses)
+    return run.status
 
 
 def get_run(run_id: str) -> dict | None:
@@ -72,15 +174,60 @@ def max_seq(asof: date, subject: str) -> int:
 
 
 def set_step(run_id: str, step: str, value) -> None:
+    """단계 결과를 기록한다 (업무 함수가 부름).
+
+    워커가 실행 중인 단계(status=running)는 상태를 건드리지 않는다: 시작·끝·성공 여부는 워커가 정한다.
+    그 밖의 경우(CLI·MCP 로 직접 부른 단계)는 결과를 보고 done / refused 로 적는다.
+    """
     with session_scope() as s:
         if s.get(Run, run_id) is None:
             raise FileNotFoundError(f"run 없음: {run_id}")
+        now = _now()
         st = s.scalar(select(RunStep).where(RunStep.run_id == run_id, RunStep.step == step))
         if st is None:
             seq = s.scalar(select(func.coalesce(func.max(RunStep.seq), -1)).where(RunStep.run_id == run_id)) + 1
-            s.add(RunStep(run_id=run_id, step=step, seq=seq, value=value, updated_at=_now()))
+            s.add(RunStep(run_id=run_id, step=step, seq=seq, value=value, updated_at=now, status=_step_status(value),
+                          finished_at=now))
         else:
-            st.value, st.updated_at = value, _now()
+            st.value, st.updated_at = value, now
+            if st.status != "running":
+                st.status, st.finished_at, st.error = _step_status(value), now, None
+        sync_run_status(s, run_id)
+
+
+def update_step_state(run_id: str, step: str, status: str, *, result=None, error: str | None = None,
+                      started: bool = False, finished: bool = False,
+                      job_id: int | None = None, worker_id: str | None = None) -> dict | None:
+    """워커가 단계의 진행 상태를 기록한다. result 가 dict 면 업무 함수가 남긴 결과에 합쳐 넣는다.
+
+    job_id·worker_id 를 주면 "그 작업이 아직 running 이고 내가 잠근 것"일 때만 기록한다.
+    그 사이 작업이 되살려져 다른 워커에게 넘어갔으면(옛 워커) 아무것도 바꾸지 않고 None 을 돌려준다.
+    """
+    with session_scope() as s:
+        if job_id is not None:
+            q = select(Job.id).where(Job.id == job_id, Job.status == "running", Job.locked_by == worker_id)
+            if s.bind.dialect.name == "postgresql":
+                q = q.with_for_update()  # 되살리기(reclaim)와 동시에 일어나도 둘 중 하나만 이기게
+            if s.scalar(q) is None:
+                return None
+        st = s.scalar(select(RunStep).where(RunStep.run_id == run_id, RunStep.step == step))
+        now = _now()
+        if st is None:
+            seq = s.scalar(select(func.coalesce(func.max(RunStep.seq), -1)).where(RunStep.run_id == run_id)) + 1
+            st = RunStep(run_id=run_id, step=step, seq=seq, value=None, updated_at=now, status=status)
+            s.add(st)
+        st.status, st.updated_at = status, now
+        if started:
+            st.started_at, st.finished_at, st.error = now, None, None
+        if finished:
+            st.finished_at = now
+        if error is not None:
+            st.error = error
+        if result is not None:
+            st.value = {**st.value, **result} if isinstance(st.value, dict) and isinstance(result, dict) else result
+        s.flush()
+        sync_run_status(s, run_id)
+        return _step_dict(st)
 
 
 # ---------------- approvals ----------------
@@ -137,6 +284,7 @@ def save_approval(data: dict) -> None:
         a.decided_by_id = data.get("decided_by_id")
         for h in data.get("history", [])[len(a.events):]:
             a.events.append(_event_row(h))
+        sync_run_status(s, data["run_id"])
 
 
 def _event_row(h: dict) -> ApprovalEvent:
@@ -162,6 +310,7 @@ def decide_approval(run_id: str, fields: dict, event: dict) -> bool:
         ev = _event_row(event)
         ev.run_id = run_id
         s.add(ev)
+        sync_run_status(s, run_id)
         return True
 
 
@@ -203,13 +352,14 @@ def has_unattributed_service_call(run_id: str, not_editing: set[str]) -> bool:
 
     토큰 없는 MCP·CLI 기본 모드가 이렇게 남는다. 그러면 "누가 시켰는지"를 몰라 4-eyes 를 확인할 수 없으므로
     화면에 경고를 띄우는 데 쓴다 (결재를 막지는 않는다. 근본 해결은 토큰 필수화, F4).
+    예약 실행(scheduler)은 뺀다: 사람이 시킨 일이 아니라 정해진 일정이라 "누가 시켰는지"를 물을 대상이 없다.
     """
     with session_scope() as s:
         actor_ids = {a for a, obo in _editing_calls(s, run_id, not_editing) if a is not None and obo is None}
         if not actor_ids:
             return False
         return s.scalar(select(func.count()).select_from(User)
-                        .where(User.id.in_(actor_ids), User.is_service.is_(True))) > 0
+                        .where(User.id.in_(actor_ids), User.is_service.is_(True), User.role != "scheduler")) > 0
 
 
 # ---------------- audit ----------------
@@ -367,3 +517,33 @@ def revoke_token(token_id: int) -> bool:
             return False
         t.revoked_at = t.revoked_at or _now()
         return True
+
+
+# ---------------- artifacts (F3) ----------------
+
+def _artifact_dict(a: Artifact) -> dict:
+    return {"name": a.name, "path": a.path, "sha256": a.sha256, "size": a.size, "created_at": _iso(a.created_at)}
+
+
+def register_artifact(run_id: str, name: str, path: str, sha256: str, size: int) -> dict:
+    """산출 파일을 목록에 올린다. 같은 이름을 다시 쓰면(초안 재작성) 지문·크기를 새로 고친다."""
+    with session_scope() as s:
+        a = s.scalar(select(Artifact).where(Artifact.run_id == run_id, Artifact.name == name))
+        if a is None:
+            a = Artifact(run_id=run_id, name=name)
+            s.add(a)
+        a.path, a.sha256, a.size, a.created_at = path, sha256, size, _now()
+        s.flush()
+        return _artifact_dict(a)
+
+
+def list_artifacts(run_id: str) -> list[dict]:
+    with session_scope() as s:
+        return [_artifact_dict(a) for a in
+                s.scalars(select(Artifact).where(Artifact.run_id == run_id).order_by(Artifact.name))]
+
+
+def get_artifact(run_id: str, name: str) -> dict | None:
+    with session_scope() as s:
+        a = s.scalar(select(Artifact).where(Artifact.run_id == run_id, Artifact.name == name))
+        return _artifact_dict(a) if a else None

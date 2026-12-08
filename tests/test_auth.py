@@ -211,15 +211,18 @@ def test_use_process_account_with_bad_token_fails_loudly(home, monkeypatch):
 # ---------------- 권한표 ----------------
 
 # 설계(4-2) 를 그대로 옮긴 기대값. policy.PERMISSIONS 를 바꾸면 이 표도 일부러 바꿔야 한다.
+# F3: 실행(run)을 업무 종류별로 나눴다. 예약 실행(scheduler)은 공시 브리핑만.
+# "run" 은 "어떤 업무든 하나라도 실행할 수 있나" (화면이 실행 버튼을 보여 줄지 정할 때 쓰는 묶음 이름).
+RUN_ALL = {"run", "run:rebalancing", "run:disclosure"}
 EXPECTED = {
     "viewer": {"view"},
-    "preparer": {"view", "run", "export"},
-    "approver": {"view", "run", "decide", "export"},
+    "preparer": {"view", "export"} | RUN_ALL,
+    "approver": {"view", "decide", "export"} | RUN_ALL,
     "admin": {"view", "admin"},
-    "agent": {"view", "run", "export"},
-    "scheduler": {"view", "run"},
+    "agent": {"view", "export"} | RUN_ALL,
+    "scheduler": {"view", "run", "run:disclosure"},
 }
-ACTIONS = ("view", "run", "decide", "export", "admin")
+ACTIONS = ("view", "run", "run:rebalancing", "run:disclosure", "decide", "export", "admin")
 
 
 @pytest.mark.parametrize("role,action", [(r, a) for r in EXPECTED for a in ACTIONS])
@@ -232,6 +235,14 @@ def test_permission_table(role, action):
         assert policy.deny_reason(p, action)
         with pytest.raises(policy.PermissionDenied):
             policy.require(p, action)
+
+
+def test_permissions_list_for_screen():
+    """화면에 주는 권한 목록: 세분된 run:* 와 묶음 이름 run 이 함께 있다 (예전 화면이 can("run") 을 본다)."""
+    assert policy.permissions_of("scheduler") == ["run", "run:disclosure", "view"]
+    assert "run" not in policy.permissions_of("viewer")
+    with pytest.raises(ValueError):
+        policy.run_action("unknown")
 
 
 def test_only_approver_role_has_decide():
@@ -456,7 +467,7 @@ def test_not_editing_tools_match_registry():
     import rebal.rebalancing.service  # noqa: F401
     from rebal.core.service_base import TOOL_ACTIONS
 
-    assert {t for t, a in TOOL_ACTIONS.items() if a != "run"} == approval.NOT_EDITING
+    assert {t for t, a in TOOL_ACTIONS.items() if not a.startswith("run")} == approval.NOT_EDITING
 
 
 # ---------------- 결정 경쟁 조건 ----------------

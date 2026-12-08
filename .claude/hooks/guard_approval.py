@@ -6,7 +6,7 @@ F2 부터 진짜 방어는 서버 권한이다 (서비스 계정에는 결재 �
 
 막는 것
 - Bash: 승인 CLI의 approve / reject 실행 (--email·--by 어떤 형식이든), 파이썬에서 approval.decide 직접 호출,
-        로컬 웹 화면의 결정 주소(/api/runs/<id>/decision) 호출,
+        로컬 웹 화면의 결정 주소(/api/runs/<id>/decision) 호출, (F3) 새 API 결재 주소(/api/v1/runs/<id>/approval) 호출,
         DB 의 결재·사용자·토큰 테이블 직접 수정, DB 초기화·삭제 (F1)
         (F2) 계정·토큰 관리 명령: python -m rebal.auth create-user / set-password / deactivate-user / create-token / seed-demo
              / revoke-token,
@@ -38,7 +38,8 @@ inp = event.get("tool_input", {}) or {}
 
 CREDENTIALS = re.compile(r"demo[_-]?credentials", re.I)
 AUTH_ADMIN_CMDS = r"\b(create-user|set-password|deactivate-user|create-token|seed-demo|revoke-token)\b"
-AUTH_ADMIN_FUNCS = (r"\b(create_user|set_password|deactivate_user|issue_token|create_token|seed_demo|update_user"
+AUTH_ADMIN_FUNCS = (r"\b(create_user|set_password|deactivate_user|issue_token|issue_token_with_id|create_token"
+                    r"|seed_demo|update_user"
                     r"|revoke_token|revoke_user_sessions)\s*\(")
 
 
@@ -57,12 +58,16 @@ if tool == "Bash":
     if re.search(r"\bdecide\s*\(", cmd) and "approval" in cmd:
         block("차단: 승인/반려 함수는 사람만 호출할 수 있습니다.")
     # 로컬 웹 화면(사람용)의 결재 주소를 에이전트가 호출하는 우회
-    if "/decision" in cmd and re.search(r"curl|wget|http[sx]?\b|requests|urllib|127\.0\.0\.1|localhost", cmd):
+    # F3: 새 API 의 결재 주소 /api/v1/runs/<id>/approval 도 같은 이유로 막는다.
+    # "/approval" 만 보면 rebal/core/approval.py 같은 파일 경로도 걸리므로 "/runs/<무엇>/approval" 모양만 본다
+    http_client = re.search(r"curl|wget|http[sx]?\b|requests|urllib|127\.0\.0\.1|localhost", cmd)
+    if http_client and ("/decision" in cmd or re.search(r"/runs/[^/\s'\"]+/approval\b", cmd)):
         block("차단: 웹 화면의 결재는 사람만 할 수 있습니다. 담당자에게 화면에서 결재하도록 안내하세요.")
     # F1부터 결재 상태는 DB 에 있다: DB 클라이언트로 결재 테이블을 직접 고치는 우회.
+    # F3: 작업(jobs: 누가 요청했나)·실행 기록(audit_events: 누가 손댔나)도 4-eyes 의 근거라 같이 막는다.
     # F2: 사용자(역할)·세션·토큰 테이블도 같은 이유로 막는다 (내 역할을 approver 로 바꾸는 우회)
     if re.search(r"sqlite3|psql|rebal\.db|create_engine|session_scope", cmd) and \
-            re.search(r"approval|\busers\b|user_sessions|api_tokens", cmd, re.I) and \
+            re.search(r"approval|\busers\b|user_sessions|api_tokens|audit_events|\bjobs\b", cmd, re.I) and \
             re.search(r"\b(update|insert|delete|drop|truncate|save_approval)\b", cmd, re.I):
         block("차단: 결재·계정 기록(DB)은 에이전트가 수정할 수 없습니다.")
     if re.search(r"rebal[./]db\s+reset", cmd) or re.search(r"\brm\b[^|;&]*rebal\.db", cmd):

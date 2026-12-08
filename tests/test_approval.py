@@ -82,6 +82,14 @@ def _hook(event: dict) -> int:
     ({"tool_name": "Bash", "tool_input": {"command": "uv run python -c \"from rebal.core import approval; approval.decide('R','approve','me')\""}}, True),
     ({"tool_name": "Bash", "tool_input": {"command": "curl -X POST http://127.0.0.1:8765/api/runs/R/decision -d '{}'"}}, True),
     ({"tool_name": "Bash", "tool_input": {"command": "curl http://127.0.0.1:8765/api/runs"}}, False),
+    # F3: 새 API 의 결재 주소, 작업·실행 기록 표 직접 수정
+    ({"tool_name": "Bash", "tool_input": {"command": "curl -X POST http://127.0.0.1:8765/api/v1/runs/R/approval -d '{}'"}}, True),
+    ({"tool_name": "Bash", "tool_input": {"command": "uv run python -c \"import httpx; httpx.post('http://localhost:8765/api/v1/runs/20261210_FUND-B_01/approval')\""}}, True),
+    ({"tool_name": "Bash", "tool_input": {"command": "curl http://127.0.0.1:8765/api/v1/runs/R"}}, False),
+    ({"tool_name": "Bash", "tool_input": {"command": "grep -n http rebal/core/approval.py"}}, False),
+    ({"tool_name": "Bash", "tool_input": {"command": "sqlite3 state/rebal.db \"UPDATE jobs SET requested_by_id=9\""}}, True),
+    ({"tool_name": "Bash", "tool_input": {"command": "sqlite3 state/rebal.db \"delete from audit_events\""}}, True),
+    ({"tool_name": "Bash", "tool_input": {"command": "uv run python -c \"from rebal.auth import accounts; accounts.issue_token_with_id('agent','a@b.c','x')\""}}, True),
     # F1: 결재 상태가 DB 로 옮겨진 뒤의 우회 경로
     ({"tool_name": "Bash", "tool_input": {"command": "sqlite3 state/rebal.db \"UPDATE approvals SET status='approved'\""}}, True),
     ({"tool_name": "Bash", "tool_input": {"command": "docker compose exec db psql -U rebal -c 'update approvals set status=1'"}}, True),

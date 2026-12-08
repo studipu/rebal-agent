@@ -16,7 +16,8 @@ from .engine import Plan
 from .portfolio import MarketData, Portfolio
 
 
-def save_plan(plan: Plan, md: MarketData, constraints: dict) -> str:
+def save_plan(plan: Plan, md: MarketData, constraints: dict, run_id: str | None = None) -> str:
+    """run_id 를 주면 API 가 미리 만들어 둔 run 에 채운다 (F3, 워커 실행)."""
     p = plan.portfolio
     run_id, d = runs.create(p.asof, p.fund_id, "rebalancing", {
         "fund_id": p.fund_id,
@@ -28,10 +29,11 @@ def save_plan(plan: Plan, md: MarketData, constraints: dict) -> str:
                  "buffer_krw": plan.buffer_krw, "total_cost_krw": plan.total_cost_krw,
                  "scaled": plan.scaled, "notes": plan.notes},
         "steps": {"computed": True},
-    })
+    }, run_id=run_id)
     plan.orders.to_csv(d / "orders.csv", index=False)
     plan.after.to_csv(d / "positions_after.csv", index=False)
     p.positions.to_csv(d / "positions_before.csv", index=False)
+    runs.register_artifact(run_id, "orders.csv")  # 내려받을 수 있는 파일로 등록 (F3)
     return run_id
 
 

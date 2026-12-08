@@ -118,13 +118,13 @@ jobs (작업 큐)
 | 행위 | viewer | preparer | approver | agent (서비스) | scheduler |
 |---|---|---|---|---|---|
 | 조회 (run, 문서, 기록) | ✓ | ✓ | ✓ | ✓ | ✓ |
-| 리밸런싱·브리핑 실행 (초안 생성) | | ✓ | ✓ | ✓ | ✓ (F3 에서 브리핑만으로 좁힘) |
+| 리밸런싱·브리핑 실행 (초안 생성) | | ✓ | ✓ | ✓ | 브리핑만 (`run:disclosure`) |
 | **승인·반려** | | | ✓ | **✗** | ✗ |
 | 승인본 내보내기 | | ✓ | ✓ | ✓ (승인된 것만) | |
 | 사용자·토큰 관리 | admin | | | | |
 
 - 원본 규칙은 `rebal/auth/policy.py` 의 `PERMISSIONS` 표다. 이 표와 코드가 다르면 코드가 맞고 문서를 고친다.
-- scheduler (F2 결정): 예약 실행 계정은 F3 의 작업 워커에서 처음 실제로 쓰인다. 지금은 행위 단위(view/run) 권한만 있어서 "브리핑만"을 표현할 수 없으므로 run 전체를 주고, F3 에서 작업 종류별 권한(예: `run:disclosure`)으로 좁힌다. 결재 권한이 없다는 점은 지금도 같다.
+- 실행 권한은 F3 에서 작업 종류별로 나눴다: `run:rebalancing`, `run:disclosure`. scheduler 는 `run:disclosure` 만 가진다. 화면 호환을 위해 둘 중 하나라도 있으면 묶음 이름 `run` 도 준다.
 
 ### 4-3. 서버가 강제하는 결재 규칙
 
@@ -181,11 +181,12 @@ worker: jobs 에서 하나 가져옴 (SELECT … FOR UPDATE SKIP LOCKED)
 | `POST /api/v1/runs/{id}/export` | 승인본 보관함으로 | preparer+, agent |
 | `GET /api/v1/funds` | 펀드 현황 | viewer+ |
 | `GET /api/v1/audit?date=&actor=` | 실행 기록 | viewer+ |
-| `POST /api/v1/tokens`, `DELETE /tokens/{id}` | 서비스 토큰 | admin |
+| `POST /api/v1/tokens`, `GET /tokens`, `DELETE /tokens/{id}` | 내 에이전트용 토큰 (책임자 = 발급자 본인 고정) | 발급: preparer·approver / 조회·폐기: 본인 것, admin 은 전체 |
 
 - 오류 형식은 하나로: `application/problem+json` (RFC 9457) — `type`, `title`, `detail`, `status`. 업무 거절(한도 위반, 4-eyes 위반)은 **409**, 권한 없음 **403**, 인증 없음 **401**.
 - FastAPI 가 만드는 OpenAPI 문서에서 **TypeScript 타입을 자동 생성**(`openapi-typescript`)해 프론트가 쓴다. API가 바뀌면 프론트 타입 검사에서 바로 드러난다.
-- 같은 요청이 두 번 와도 run 이 두 개 생기지 않게 `Idempotency-Key` 헤더를 지원한다 (실행 요청).
+- 같은 요청이 두 번 와도 run 이 두 개 생기지 않게 `Idempotency-Key` 헤더를 지원한다 (실행 요청). 키는 요청자·책임자별로 따로 관리하고, 예약 실행의 내부 키(`sys:` 접두사)와는 겹칠 수 없다.
+- 관리자는 토큰을 발급하지 않는다 (F3 리뷰): 관리자가 토큰을 통해 실행 권한을 얻거나, 남을 책임자로 지정해 그 사람의 결재를 막는 길을 없앴다. 사람 대신 발급하는 일은 사람 전용 명령줄로만.
 
 ---
 

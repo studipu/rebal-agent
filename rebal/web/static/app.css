@@ -124,6 +124,13 @@ a.ledger-row:hover { background: #f6f7f6; }
 .state.blocked { color: var(--bad); }
 .state.in_progress { color: var(--ink-2); }
 .state.in_progress::before { background: transparent; border: 1.5px solid currentColor; }
+/* F3: 작업 워커 상태. 대기 중 = 빈 동그라미, 실행 중 = 행동색(남색) 빈 동그라미 */
+.state.queued { color: var(--ink-2); }
+.state.queued::before { background: transparent; border: 1.5px dashed currentColor; }
+.state.running { color: var(--navy); }
+.state.running::before { background: transparent; border: 1.5px solid currentColor; }
+.state.refused, .state.failed { color: var(--bad); }
+.state.exported { color: var(--ink-2); }
 
 /* ---------- 버튼·입력 ---------- */
 .btn {
@@ -178,10 +185,27 @@ textarea { min-height: 72px; resize: vertical; }
 .steps .step-out { font-size: 14px; color: var(--ink-2); }
 .steps li[data-s="stopped"] .step-out { color: var(--bad); }
 .steps li[data-s="idle"] { color: var(--ink-2); }
+/* F3: 실행 중인 단계는 번호 동그라미가 천천히 깜빡인다 (움직임 줄이기 설정이면 멈춤) */
+.steps li[data-s="running"]::before { background: #e8eef6; animation: step-pulse 1.4s var(--ease) infinite alternate; }
+@keyframes step-pulse { from { box-shadow: 0 0 0 0 rgba(33, 68, 111, .35); } to { box-shadow: 0 0 0 5px rgba(33, 68, 111, 0); } }
+/* 실패(오류) = ×, 다시 시도 예정 = ↻ (주의색) */
+.steps li[data-s="failed"]::before { content: "×"; border-color: var(--bad); background: var(--bad); color: #fff; }
+.steps li[data-s="failed"] .step-out { color: var(--bad); }
+.steps li[data-s="retry"]::before { content: "↻"; border-color: var(--amber); background: var(--amber-bg); color: var(--amber); }
+.steps li[data-s="retry"] .step-out { color: var(--ink-2); }
+.retry-note { color: var(--amber); font-weight: 500; }
+.runner-status { margin: var(--s3) 0 0; display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; font-size: 14px; }
+.runner-status:empty { display: none; }
+.bad-text { color: var(--bad); }
 .runner-end { margin-top: var(--s4); display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; }
+.runner-end:empty { display: none; }
+/* 결재함 "더 보기" */
+.more-row { margin-top: var(--s4); display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; }
 
 /* ---------- 표 ---------- */
-.table-wrap { overflow-x: auto; background: var(--sheet); border: 1px solid var(--rule); }
+/* position: relative — 표 안의 화면 읽기 전용 글자(.sr-only, 절대 위치)가 스크롤 상자 밖으로 새어
+   좁은 화면(390px)에서 페이지 전체가 가로로 밀리던 문제를 막는다 */
+.table-wrap { position: relative; overflow-x: auto; background: var(--sheet); border: 1px solid var(--rule); }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { padding: 10px var(--s4); border-top: 1px solid var(--rule); text-align: left; vertical-align: top; }
 thead th { border-top: 0; font-weight: 500; color: var(--ink-2); font-size: 13px; background: #f7f8f7; }
@@ -370,4 +394,6 @@ section > .perm-note { margin: 0 0 var(--s3); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+  /* 반복 애니메이션은 1ms 로 줄이면 오히려 깜빡이므로 아예 끈다 */
+  .steps li[data-s="running"]::before { animation: none !important; }
 }

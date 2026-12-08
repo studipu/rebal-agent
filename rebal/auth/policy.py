@@ -5,7 +5,10 @@
 
 행위
 - view   : 조회 (run, 문서, 실행 기록, 펀드 현황)
-- run    : 초안 만들기 (리밸런싱 계산~메일 초안, 공시 수집~브리핑 초안)
+- run:rebalancing : 리밸런싱 초안 만들기 (계산 → 한도 → 검증 → 주문지 → 메일 초안)
+- run:disclosure  : 공시 브리핑 초안 만들기 (수집 → 분석 → 브리핑 초안)
+  (F3) 예전에는 run 하나였다. 예약 실행 계정이 "브리핑만" 할 수 있게 업무 종류별로 나눴다.
+  can(p, "run") 은 "둘 중 하나라도 할 수 있나" 로 남겨 둔다 (화면이 '실행 버튼을 보여 줄지' 정할 때).
 - decide : 승인·반려
 - export : 승인본을 보관함(outbox)으로 내보내기
 - admin  : 사용자·토큰 관리
@@ -19,14 +22,24 @@ ROLES = ("viewer", "preparer", "approver", "admin", "agent", "scheduler")
 HUMAN_ROLES = ("viewer", "preparer", "approver", "admin")
 SERVICE_ROLES = ("agent", "scheduler")
 
+RUN_KINDS = ("rebalancing", "disclosure")  # 실행(초안 만들기) 업무 종류
+_RUN_ALL = frozenset(f"run:{k}" for k in RUN_KINDS)
+
 PERMISSIONS: dict[str, frozenset[str]] = {
     "viewer": frozenset({"view"}),
-    "preparer": frozenset({"view", "run", "export"}),
-    "approver": frozenset({"view", "run", "decide", "export"}),
+    "preparer": frozenset({"view", "export"}) | _RUN_ALL,
+    "approver": frozenset({"view", "decide", "export"}) | _RUN_ALL,
     "admin": frozenset({"view", "admin"}),
-    "agent": frozenset({"view", "run", "export"}),  # 에이전트·스크립트: 초안까지만
-    "scheduler": frozenset({"view", "run"}),  # 예약 실행: 아침 브리핑 초안
+    "agent": frozenset({"view", "export"}) | _RUN_ALL,  # 에이전트·스크립트: 초안까지만
+    "scheduler": frozenset({"view", "run:disclosure"}),  # 예약 실행: 아침 공시 브리핑 초안만 (F3)
 }
+
+
+def run_action(kind: str) -> str:
+    """업무 종류 → 실행 행위 이름. 예) "rebalancing" → "run:rebalancing". 모르는 종류는 오류."""
+    if kind not in RUN_KINDS:
+        raise ValueError(f"모르는 업무 종류: {kind} ({', '.join(RUN_KINDS)} 중 하나)")
+    return f"run:{kind}"
 
 ROLE_LABEL = {"viewer": "열람자", "preparer": "작성자", "approver": "승인자", "admin": "관리자",
               "agent": "에이전트", "scheduler": "예약 실행"}
@@ -41,7 +54,21 @@ class FourEyesViolation(Exception):
 
 
 def can(p: Principal | None, action: str) -> bool:
-    return p is not None and action in PERMISSIONS.get(p.role, frozenset())
+    """p 가 action 을 할 수 있나. action="run" 은 "어떤 업무든 하나라도 실행할 수 있나" 라는 뜻."""
+    if p is None:
+        return False
+    perms = PERMISSIONS.get(p.role, frozenset())
+    if action == "run":
+        return any(a.startswith("run:") for a in perms)
+    return action in perms
+
+
+def permissions_of(role: str) -> list[str]:
+    """화면에 알려 줄 권한 목록. 세분된 run:* 에 더해, 하나라도 있으면 "run" 도 넣는다 (예전 화면 호환)."""
+    perms = set(PERMISSIONS.get(role, ()))
+    if any(a.startswith("run:") for a in perms):
+        perms.add("run")
+    return sorted(perms)
 
 
 def deny_reason(p: Principal | None, action: str) -> str | None:

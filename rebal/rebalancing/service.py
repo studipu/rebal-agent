@@ -25,13 +25,14 @@ def read_portfolio(fund_id: str = "all", asof: str | None = None) -> dict:
             "funds": [portfolio.summary(portfolio.build_portfolio(md, f), thr) for f in ids]}
 
 
-@audited("compute_rebalance")
-def compute_rebalance(fund_id: str, asof: str | None = None) -> dict:
+@audited("compute_rebalance", action="run:rebalancing")
+def compute_rebalance(fund_id: str, asof: str | None = None, run_id: str | None = None) -> dict:
+    """run_id: 워커가 실행할 때 API 가 미리 만들어 둔 run (없으면 새로 만든다)."""
     md = portfolio.load_market_data(asof)
     cons = paths.load_constraints()
     p = portfolio.build_portfolio(md, fund_id)
     plan = engine.compute(p, cons["trading"])
-    run_id = store.save_plan(plan, md, cons)
+    run_id = store.save_plan(plan, md, cons, run_id=run_id)
     o = plan.orders
     return {
         "run_id": run_id,
@@ -72,7 +73,7 @@ def _validation(run_id: str) -> dict:
     return res
 
 
-@audited("check_compliance")
+@audited("check_compliance", action="run:rebalancing")
 def check_compliance(run_id: str) -> dict:
     res = _compliance(run_id)
     return {"run_id": run_id, **res,
@@ -80,14 +81,14 @@ def check_compliance(run_id: str) -> dict:
             else "중단: 한도 위반. 주문지를 만들 수 없음. 담당자에게 보고할 것"}
 
 
-@audited("validate_orders")
+@audited("validate_orders", action="run:rebalancing")
 def validate_orders(run_id: str) -> dict:
     res = _validation(run_id)
     return {"run_id": run_id, **res,
             "next": "write_order_sheet(run_id)" if res["passed"] else "중단: 검증 실패. 담당자에게 보고할 것"}
 
 
-@audited("write_order_sheet")
+@audited("write_order_sheet", action="run:rebalancing")
 def write_order_sheet(run_id: str) -> dict:
     # 앞 단계를 에이전트가 불렀는지 믿지 않고 여기서 다시 점검한다 (SPEC 13장)
     c = _compliance(run_id)
@@ -103,11 +104,14 @@ def write_order_sheet(run_id: str) -> dict:
         raise Refused("주문 0건: 목표 비중과 차이가 기준 미만이라 주문지를 만들지 않음")
     path = orders.write_order_sheet(runs.run_dir(run_id), plan, c, v, store.constraints_of(meta)["trading"])
     runs.update_step(run_id, "order_sheet", path.name)
+    runs.register_artifact(run_id, path.name)
+    if (runs.run_dir(run_id) / "compliance_report.csv").exists():
+        runs.register_artifact(run_id, "compliance_report.csv")
     return {"run_id": run_id, "path": str(path), "warnings": c["warnings"], "metrics": v["metrics"],
             "next": "draft_order_email(run_id)"}
 
 
-@audited("draft_order_email")
+@audited("draft_order_email", action="run:rebalancing")
 def draft_order_email(run_id: str, llm_fn=None) -> dict:
     d = runs.run_dir(run_id)
     meta = runs.read_meta(run_id)
@@ -136,6 +140,7 @@ def draft_order_email(run_id: str, llm_fn=None) -> dict:
 
     msg = orders.build_eml(run_id, plan, subject, body, d / "order_sheet.xlsx")
     (d / "order_email.eml").write_bytes(msg.as_bytes())
+    runs.register_artifact(run_id, "order_email.eml")
     (d / "order_email.md").write_text(f"# {subject}\n\n```\n{body}\n```\n", encoding="utf-8")
     dmeta["number_check"] = "passed"
     (d / "draft_meta.json").write_text(json.dumps(dmeta, ensure_ascii=False, indent=2), encoding="utf-8")

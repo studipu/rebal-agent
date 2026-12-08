@@ -104,6 +104,12 @@
 | **argon2** | 비밀번호 전용 해시. 일부러 느리고 메모리를 많이 써서 무작위 대입을 어렵게 함 | 여러 겹 금고 | `accounts.py` 의 `PasswordHasher` |
 | **HttpOnly 쿠키** | 자바스크립트가 읽을 수 없는 쿠키. 화면 코드가 해킹돼도 출입증을 훔치기 어려움 | 지갑 안쪽 주머니 | `rebal_session` |
 | **Origin 검사** | 요청이 어느 사이트에서 왔는지 확인해 다른 사이트의 요청을 거절 | 신청서의 발신처 확인 | 웹 서버의 `writer` 검사 |
+| **비동기 작업** | 요청은 접수만 하고 바로 끝내고, 실제 일은 나중에 다른 곳에서 처리 | 세탁소 접수증 | `POST /runs` → 201, 워커가 처리 |
+| **SKIP LOCKED** | PostgreSQL 에서 "남이 잠근 줄은 건너뛰고 가져가기" | 이미 다른 직원이 집은 서류는 건너뜀 | `queue.claim` |
+| **지수 백오프** | 다시 시도할 때마다 기다리는 시간을 두 배로 | 전화가 안 되면 점점 길게 쉬었다가 다시 | 30초 → 60초 |
+| **멱등성 (Idempotency)** | 같은 요청을 여러 번 보내도 결과가 한 번 보낸 것과 같음 | 엘리베이터 버튼을 여러 번 눌러도 한 번 | `Idempotency-Key` 헤더 |
+| **problem+json** | HTTP 오류 응답의 표준 형식 (RFC 9457) | 반려 사유서 양식 | `{type, title, status, detail}` |
+| **OpenAPI** | API 의 주소·입력·응답 모양을 기계가 읽을 수 있게 적은 문서 | 신청서 양식 모음집 | `/api/v1/openapi.json` (F5 에서 TS 타입 생성) |
 | **E2E 테스트** | 실제 브라우저로 사용자처럼 처음부터 끝까지 눌러 보는 테스트 | 모의 고객 | Playwright |
 
 ---
@@ -435,9 +441,96 @@ curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8765/api/runs   # 401
 - 비밀번호 변경 화면, 계정 관리 화면 (지금은 명령줄). 로그인 시도 횟수 제한.
 - 화면은 아직 바닐라 JS. React 로는 F5 에서 다시 만든다.
 
-### F3. API + 작업 워커 — *예정*
-- 배우는 것: REST 설계, 상태 코드, 오류 형식 통일, 작업 큐(`SKIP LOCKED`), 비동기 처리, SSE.
-- 확인 질문 예: 오래 걸리는 일을 요청 안에서 처리하면 무엇이 문제인가? 워커 두 개가 같은 일을 집지 않게 하는 방법은?
+### F3. API v1 + 작업 워커 — *완료 (DEVLOG 21단계, 브랜치 `f3-api-jobs`)*
+
+**한 문장 요약**: 화면이 단계를 하나씩 부르던 방식을 버리고, **"이 일 해 줘"를 한 번 요청하면 서버의 작업 워커가 순서대로 끝까지 처리**하게 했다. 화면은 진행 상황을 실시간(SSE)으로 받아 보여 주기만 한다.
+
+**전과 후**
+
+| | F2 까지 | F3 부터 |
+|---|---|---|
+| 단계 순서를 누가 아나 | 브라우저(app.js 가 계산 → 한도 → 검증 → 주문지 → 메일을 차례로 호출) | 서버(`rebal/jobs/pipeline.py`) |
+| 브라우저를 닫으면 | 중간에서 멈춤 | 끝까지 감 |
+| 버튼을 두 번 누르면 | run 두 개 | `Idempotency-Key` 로 하나 |
+| DART 가 잠깐 안 되면 | 오류로 끝 | 30초·60초 뒤 다시 시도 (총 3번) |
+| 아침 브리핑 | macOS launchd 예시 | 워커 안의 예약 (평일 07:30, `scheduler` 계정) |
+| 오류 응답 | 경로마다 제각각 `{detail}` | 하나의 형식 problem+json `{type, title, status, detail}` |
+
+**요청 하나가 지나가는 길**
+```
+브라우저: POST /api/v1/runs {kind:"rebalancing", fund_id:"FUND-B"}  + Idempotency-Key
+   │  (로그인·권한 검사는 F2 그대로: 작성자 이상, 예약 계정은 브리핑만)
+   ▼
+rebal/jobs/service.py  request_run
+   ├─ runs 에 빈 run 을 미리 만들고 (status: queued)
+   └─ jobs 에 할 일 한 줄 추가 (요청한 사람 ID 도 같이)     → 201 {run_id, job_id, events_url}
+                                                              요청은 여기서 바로 끝난다
+워커 (rebal/jobs/worker.py, 웹 서버 안의 스레드 또는 python -m rebal.jobs worker)
+   ├─ claim: 차례가 된 job 하나를 "내 것"으로 표시 (queued → running)
+   ├─ pipeline.execute: 요청한 사람으로 acting_as 해서 단계를 차례로
+   │     computed → compliance → validation → order_sheet → email_draft
+   │     - 한도·검증에 걸리면 refused 로 멈춤 (뒤 단계는 skipped). 다시 시도 안 함
+   │     - DART·Claude 오류면 run_after 를 뒤로 미뤄 다시 대기열로 (최대 3번)
+   └─ 끝나면 job: done, run: pending_review (결재 대기)
+브라우저: GET /api/v1/runs/{id}/events  (SSE)
+   ← event: step {step:"computed", status:"done", ...}
+   ← event: run  {status:"running"} … event: done {status:"pending_review"}
+```
+
+**워커 둘이 같은 일을 집지 않게 하는 법** (`rebal/jobs/queue.py` 의 `claim`)
+- PostgreSQL: `SELECT … FOR UPDATE SKIP LOCKED` — "이 줄을 잠그고 가져가되, 이미 남이 잠근 줄은 기다리지 말고 건너뛰어라." 워커 A 가 1번 job 을 잠그면 워커 B 는 1번을 건너뛰고 2번을 가져간다.
+- SQLite(줄 잠금이 없음): `UPDATE jobs SET status='running' WHERE id=1 AND status='queued'` 를 실행하고 **바뀐 줄 수**를 본다. 1 이면 내가 가져간 것, 0 이면 그 사이 남이 가져간 것. F2 의 동시 결재 처리와 같은 생각이다.
+- 워커가 일하다 죽으면? 15분 동안 살아 있다는 표시(heartbeat)가 없는 running job 을 다른 워커가 다시 queued 로 되살린다 (`reclaim_stale`).
+
+**누구 이름으로 실행하나 (F2 와 이어지는 부분)**: 워커는 사람이 아니다. 워커가 자기 이름으로 단계를 실행하면 실행 기록에 "워커"만 남고, 4-eyes(작성·수정 참여자는 결재 불가)가 요청한 사람을 못 알아본다. 그래서 job 에 요청자를 적어 두고, 워커는 **그 사람으로** `acting_as` 해서 단계를 실행한다. 승인자 A 가 요청한 주문은 워커가 만들어도 A 는 결재할 수 없다 (테스트·시나리오로 확인).
+
+**지도 (읽는 순서)**
+1. `rebal/jobs/service.py` 의 `request_run` — 요청을 받아 run 과 job 을 만드는 곳. Idempotency-Key 처리도 여기.
+2. `rebal/jobs/queue.py` — `claim`(위 설명), `finish`, `retry_later`·`backoff`(30·60·120초), `reclaim_stale`, 시계 `now()`.
+3. `rebal/jobs/pipeline.py` — 단계 순서표와 `execute`. `principal_for`(누구로 실행하나), `is_retryable`(어떤 오류만 다시 시도하나).
+4. `rebal/jobs/worker.py` — `run_once`(한 번 돌기), `serve`(계속 돌기), `start_thread`(웹 서버 안에서 돌기).
+5. `rebal/jobs/schedule.py` — 아침 브리핑 예약 `tick`. 같은 날 두 번 안 만드는 방법(내부 키 `sys:morning-brief:<날짜>` — 사용자가 보내는 키와 겹칠 수 없게 `sys:` 를 붙인다. 경훈 리뷰에서 "사용자가 같은 키를 먼저 보내 아침 브리핑을 막는" 길이 발견되어 바꿈).
+6. `rebal/api/routers/runs.py` — v1 실행·목록·상세·SSE. 라우터는 얇고 일은 서비스에 맡긴다는 계층 규칙을 보자.
+7. `rebal/api/errors.py` — 업무 예외를 problem+json 으로 바꾸는 한 곳.
+8. `rebal/web/static/app.js` — 버튼 → POST 한 번 → `EventSource` 로 진행 표시.
+9. `tests/test_jobs.py`, `tests/test_api_v1.py`, 그리고 QA 원태의 `tests/scenarios/`·`docs/test_plan.md`.
+
+**직접 해 보기**
+```bash
+uv run pytest -q tests/test_jobs.py tests/test_api_v1.py tests/scenarios   # 작업·API·사용자 흐름
+uv run python -m rebal.web            # 웹 서버 + 워커 스레드 + 아침 예약 (--no-worker 로 워커 끔)
+
+# 워커를 따로 띄워 보기 (F6 에서 컨테이너로 나뉠 모습)
+uv run python -m rebal.web --no-worker      # 터미널 1: 화면·API 만
+uv run python -m rebal.jobs worker          # 터미널 2: 워커만
+#  → 화면에서 "주문 만들기"를 누르고 터미널 2 의 로그를 보자. 터미널 2 를 끄면 작업이 queued 로 멈춰 있다가, 다시 켜면 이어서 처리된다.
+
+# API 문서 (FastAPI 가 자동으로 만든 OpenAPI)
+open http://127.0.0.1:8765/api/v1/openapi.json
+```
+
+**망가뜨려 보기**
+- `queue.py` 의 `claim` 에서 PostgreSQL 쪽 `skip_locked=True` 를 지우고 PostgreSQL 로 `tests/scenarios` 를 돌려 보기 → 동시 워커 시나리오(S20)가 느려지거나 실패한다. 잠금을 기다리느라 워커들이 줄을 서게 된다.
+- `pipeline.py` 의 `principal_for` 가 요청자 대신 아무 서비스 계정이나 돌려주게 바꾸기 → "승인자 A 가 요청한 주문을 A 가 결재 → 409" 테스트가 실패한다. 워커가 누구 이름으로 일하는지가 결재 규칙과 이어져 있다는 증거.
+- `MAX_ATTEMPTS` 를 1 로 → DART 한 번 실패 후 성공하는 시나리오(S23)가 실패한다.
+
+**스스로 확인 질문**
+- Q. 오래 걸리는 일을 요청 안에서 처리하면 무엇이 문제인가?
+  A. 브라우저가 그동안 기다려야 하고, 창을 닫거나 연결이 끊기면 일이 중간에 멈춘다. 여러 사람이 동시에 누르면 서버가 붙잡혀 다른 요청도 느려진다. 그래서 요청은 "접수"만 하고 바로 끝내고, 실제 일은 워커가 한다.
+- Q. 워커 두 개가 같은 일을 집지 않게 하는 방법은?
+  A. 가져가는 순간을 원자적으로 만든다. PostgreSQL 은 `FOR UPDATE SKIP LOCKED` 로 잠긴 줄을 건너뛰고, SQLite 는 "아직 queued 일 때만 바꾸기" 후 바뀐 줄 수를 확인한다.
+- Q. 모든 오류를 다시 시도하면 안 되나?
+  A. 한도 위반처럼 **업무가 거절한 것**은 몇 번을 다시 해도 같은 결과이고, 다시 하면 오히려 기록만 어지러워진다. 네트워크·외부 서비스 오류처럼 **잠깐 일 수 있는 것**만 시간을 두고(지수 백오프) 다시 한다.
+- Q. Idempotency-Key 는 왜 필요한가?
+  A. 버튼 두 번 누름, 네트워크 재전송 때문에 같은 요청이 두 번 올 수 있다. 주문 초안이 두 개 생기면 사람이 헷갈린다. 화면이 버튼을 누를 때마다 새 키를 만들어 보내고, 서버는 "같은 사람·같은 키"면 처음 응답을 그대로 돌려준다.
+- Q. SSE 와 WebSocket 의 차이, 왜 SSE 를 골랐나?
+  A. SSE 는 서버 → 브라우저 한 방향 알림, WebSocket 은 양방향. 진행 상황 알림은 한 방향이면 충분하고, SSE 는 끊기면 브라우저가 알아서 다시 연결하며 일반 HTTP 라 설정이 단순하다.
+- Q. problem+json 으로 오류 형식을 통일하면 무엇이 좋은가?
+  A. 화면·에이전트·테스트가 오류를 한 가지 방법으로 읽는다(`detail` 을 보여 주고 `status` 로 분기). `type` 으로 "4-eyes 위반"과 "이미 결정됨"처럼 같은 409 안에서도 종류를 구분할 수 있다.
+
+**이번 단계에서 하지 않은 것 (다음 단계로)**
+- MCP·CLI 는 아직 작업 큐를 거치지 않고 단계를 직접 부른다 → F4 에서 MCP 가 이 API 를 부르는 클라이언트가 된다.
+- 워커는 웹 서버 안의 스레드 하나 → F6 에서 별도 컨테이너. 공휴일 예약 제외, 결재 지문을 artifacts 표의 sha256 으로 통일하는 일은 후속.
 
 ### F4. MCP → API 클라이언트 — *예정*
 - 배우는 것: 서비스 계정, 에이전트를 "사람과 같은 문으로, 더 적은 권한으로" 들이는 설계.
