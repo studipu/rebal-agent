@@ -9,12 +9,15 @@ const main = document.getElementById("main");
    - 로그인 여부는 서버가 준 세션 쿠키로 판단한다. 쿠키는 HttpOnly 라 자바스크립트가 읽을 수 없고,
      같은 주소로 보내는 fetch 에 브라우저가 알아서 붙인다.
    - CSRF 토큰은 "이 요청이 우리 화면에서 보낸 것"이라는 증표다. 상태를 바꾸는 POST 마다 헤더로 보낸다.
-     메모리 변수에만 둔다 (localStorage·쿠키에 저장하지 않는다). 새로 고치면 /api/auth/me 로 다시 받는다. */
+     메모리 변수에만 둔다 (localStorage·쿠키에 저장하지 않는다). 새로 고치면 /api/v1/auth/me 로 다시 받는다. */
 let ME = null;    // 로그인한 사람 {id, name, email, role, role_label, is_service, permissions}
 let CSRF = null;  // 메모리에만 보관
 
 // 이 사람에게 권한(view, run, decide, export, admin)이 있나. 화면 안내용일 뿐, 진짜 검사는 서버가 한다.
 const can = (perm) => !!ME?.permissions?.includes(perm);
+/* F3: 실행 권한이 업무 종류별로 나뉘었다 (run:rebalancing, run:disclosure). 묶음 권한 run 이 있으면 둘 다 된다.
+   예) 예약 실행 계정은 run:disclosure 만 있어서 공시 브리핑만 만들 수 있다. */
+const canRun = (kind) => can("run") || can(`run:${kind}`);
 // 권한이 없을 때 버튼 옆에 보여 줄 한 줄 설명
 const PERM_WORD = { run: "초안을 만들", export: "보관함으로 내보낼", decide: "결재할" };
 const noPermText = (perm) => `${ME?.role_label || "현재"} 역할은 ${PERM_WORD[perm] || "이 일을 할"} 권한이 없습니다.`;
@@ -30,30 +33,51 @@ const KIND = { disclosure: "공시 브리핑", rebalancing: "리밸런싱 주문
 const STATE = {
   pending_review: "결재 대기", approved: "승인", rejected: "반려", invalidated: "무효 (파일 변경)",
   blocked: "차단 (한도·검증)", in_progress: "작성 중",
+  // F3: 작업 워커가 처리하는 동안의 상태
+  queued: "대기 중", running: "실행 중", refused: "차단 (한도·검증)", failed: "실패", exported: "내보냄",
+  done: "끝남 (결재할 초안 없음)", incomplete: "미완료",
 };
+// 아직 작업 워커가 일하는 중인 상태. 이 상태의 문서는 진행 상황을 실시간으로 보여 준다.
+const ACTIVE = new Set(["queued", "running"]);
+
+/* F3: 서버 주소는 모두 /api/v1/... 로 바뀌었다. 여기 한 곳에서 앞부분을 붙인다.
+   예) api("/runs") → /api/v1/runs */
+const V1 = "/api/v1";
 
 async function api(path, opts = {}) {
-  const init = { headers: { "Content-Type": "application/json" }, ...opts };
+  const url = V1 + path;
+  // 기본 헤더에 호출한 쪽이 준 헤더(예: Idempotency-Key)를 덧붙인다.
+  const init = { ...opts, headers: { "Content-Type": "application/json", ...(opts.headers || {}) } };
   // 상태를 바꾸는 요청(POST 등)에는 CSRF 토큰을 붙인다. 없으면 서버가 403 으로 거절한다.
   if (init.method && init.method !== "GET" && CSRF) init.headers["X-CSRF-Token"] = CSRF;
-  const res = await fetch(path, init);
+  const res = await fetch(url, init);
   let body = null;
   try { body = await res.json(); } catch { /* 본문 없음 */ }
   // 401 = 로그인이 안 되어 있거나 세션이 끝남 → 로그인 화면으로 돌아간다 (로그인 요청 자체는 제외).
-  if (res.status === 401 && path !== "/api/auth/login") {
+  if (res.status === 401 && path !== "/auth/login") {
     // 처음 열었을 때(아직 로그인 전)는 안내 없이, 쓰던 중이면 "세션이 끝났다"고 알려 준다.
     showLogin(ME ? "로그인이 끝났습니다. 다시 로그인해 주세요." : "");
   }
-  // 403(권한 없음)·409(4-eyes 위반, 이미 결정됨)는 서버가 준 사유(detail)를 그대로 보여 준다.
+  /* 오류 응답은 F3 부터 "problem+json" 이라는 표준 모양이다: {type, title, status, detail}.
+     detail(이번 요청에 대한 구체적인 사유)을 먼저 보여 주고, 없으면 title(오류 종류)을 보여 준다.
+     403(권한 없음)·409(4-eyes 위반, 이미 결정됨)의 사유도 이 detail 에 들어 있다. */
   if (!res.ok) {
-    const msg = body?.detail || body?.error || `요청 실패 (${res.status})`;
+    const msg = body?.detail || body?.title || body?.error || `요청 실패 (${res.status})`;
     const err = new Error(typeof msg === "string" ? msg : JSON.stringify(msg));
     err.status = res.status;
     throw err;
   }
   return body;
 }
-const post = (path, data) => api(path, { method: "POST", body: JSON.stringify(data ?? {}) });
+const post = (path, data, headers) => api(path, { method: "POST", body: JSON.stringify(data ?? {}), headers });
+
+/* 버튼을 한 번 누를 때마다 새로 만드는 무작위 값 (Idempotency-Key).
+   같은 요청이 두 번 전송돼도(더블클릭·네트워크 재전송) 서버가 이 값을 보고 한 번만 실행한다. */
+function newKey() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+}
 
 let toastTimer;
 function toast(msg) {
@@ -84,6 +108,7 @@ const skipLink = document.querySelector(".skip");
    주소의 #해시는 그대로 두므로, 로그인하면 원래 가려던 화면으로 바로 간다. */
 function showLogin(msg = "") {
   ME = null; CSRF = null;
+  closeLive();  // 진행 상황 연결도 끊는다 (로그아웃 뒤에 계속 받지 않게)
   shell.hidden = true;
   skipLink.hidden = true;
   main.innerHTML = "";  // 로그아웃 뒤 이전 사람의 문서가 화면(DOM)에 남지 않게 비운다
@@ -129,7 +154,7 @@ function showLogin(msg = "") {
     if (!pw.value) { err.textContent = "비밀번호를 적어 주세요."; err.hidden = false; pw.focus(); return; }
     busy(go, true);  // 제출 중에는 버튼을 막아 두 번 누르지 않게
     try {
-      const r = await api("/api/auth/login", { method: "POST", body: JSON.stringify({ email: email.value.trim(), password: pw.value }) });
+      const r = await api("/auth/login", { method: "POST", body: JSON.stringify({ email: email.value.trim(), password: pw.value }) });
       pw.value = "";  // 비밀번호는 화면에 남기지 않는다
       enterApp(r.user, r.csrf);
     } catch (ex) {
@@ -160,7 +185,7 @@ function renderWhoami() {
     <button class="btn secondary small" id="logout" type="button">로그아웃</button>`;
   document.getElementById("logout").addEventListener("click", async (e) => {
     busy(e.currentTarget, true);
-    try { await post("/api/auth/logout"); } catch { /* 이미 세션이 끝났어도 로그인 화면으로 */ }
+    try { await post("/auth/logout"); } catch { /* 이미 세션이 끝났어도 로그인 화면으로 */ }
     showLogin("로그아웃했습니다.");
   });
 }
@@ -168,7 +193,7 @@ function renderWhoami() {
 // 처음 열 때: 이미 로그인되어 있는지(쿠키) 서버에 묻는다. 401 이면 api() 가 로그인 화면을 띄운다.
 async function boot() {
   try {
-    const r = await api("/api/auth/me");
+    const r = await api("/auth/me");
     enterApp(r.user, r.csrf);
   } catch (e) {
     if (e.status !== 401) showLogin(`서버에 연결하지 못했습니다: ${e.message}`);
@@ -186,6 +211,9 @@ const routes = [
 ];
 
 async function route() {
+  // 다른 화면으로 옮길 때는 앞 화면의 진행 상황 연결(SSE)을 먼저 닫는다. 안 닫으면 연결이 쌓인다.
+  // (작업 자체는 서버에서 계속된다. 화면이 소식을 그만 받을 뿐이다.)
+  closeLive();
   const hash = location.hash || "#/";
   for (const [re, view, nav] of routes) {
     const m = hash.match(re);
@@ -213,9 +241,10 @@ window.addEventListener("hashchange", () => { if (!ME) return; window.scrollTo(0
 
 async function refreshChrome() {
   try {
-    const [{ runs }, st] = await Promise.all([api("/api/runs"), api("/api/status")]);
+    // 결재 대기 문서만 서버에서 골라 받는다 (status 필터)
+    const [{ items }, st] = await Promise.all([api("/runs?status=pending_review&limit=100"), api("/status")]);
     // 배지 숫자 = "내가 결재할 수 있는" 문서 수 (서버가 준 can_decide 기준). 4-eyes·권한으로 못 하는 문서는 세지 않는다.
-    const n = runs.filter(mineToDecide).length;
+    const n = items.filter(mineToDecide).length;
     const c = document.getElementById("pending-count");
     c.textContent = n;
     c.hidden = n === 0;
@@ -237,7 +266,7 @@ function ledgerRow(r) {
   const who = r.reviewer ? ` <span class="muted">${esc(r.reviewer)}</span>` : "";
   return `<a class="ledger-row" href="#/run/${esc(r.run_id)}">
       <span class="kind">${esc(KIND[r.kind] || r.kind)}</span>
-      <span><span class="title">${esc(r.title)}</span><span class="facts">${facts}<span>작성 ${esc(time(r.created_at))}</span></span>${
+      <span><span class="title">${esc(r.title || `${KIND[r.kind] || r.kind || ""} ${r.asof || ""}`)}</span><span class="facts">${facts}<span>작성 ${esc(time(r.created_at))}</span></span>${
         /* 결재 대기인데 내가 결재할 수 없으면 그 이유(4-eyes, 권한)를 한 줄로 */
         r.status === "pending_review" && r.can_decide && !r.can_decide.allowed && r.can_decide.reason
           ? `<span class="row-reason">${esc(r.can_decide.reason)}</span>` : ""}${
@@ -247,62 +276,351 @@ function ledgerRow(r) {
     </a>`;
 }
 
+/* 결재함 (F3: 서버가 목록을 나눠서 준다 = 커서 페이지네이션).
+   처음에는 한 묶음(PAGE 건)만 받고, 서버가 next_cursor(다음 묶음의 표시)를 주면 "더 보기" 버튼을 보여 준다.
+   "더 보기"를 누르면 그 표시를 서버에 돌려주어 이어지는 묶음을 받아 뒤에 붙인다. */
+const PAGE = 50;
+
 async function viewInbox() {
-  const { runs } = await api("/api/runs");
-  /* 결재 대기를 둘로 나눈다 (기준은 서버가 준 can_decide):
-     - mine  : 내가 결재할 수 있는 문서
-     - others: 결재 대기지만 내가 할 수 없는 문서 (내가 요청한 초안 → 4-eyes, 결재 권한 없음 등) */
-  const pending = runs.filter((r) => r.status === "pending_review");
-  const mine = pending.filter(mineToDecide);
-  const others = pending.filter((r) => !mineToDecide(r));
-  const rest = runs.filter((r) => r.status !== "pending_review").slice(0, 20);
-  const emptyPending = `<div class="ledger-empty">
-        <p>대기 중인 초안이 없습니다.</p>
-        <a class="btn secondary" href="#/disclosure">오늘 공시 브리핑 만들기</a>
-        <a class="btn secondary" href="#/rebalancing">리밸런싱 주문 만들기</a></div>`;
-  main.innerHTML = `
-    <h1 class="page-title">${mine.length ? `결재할 문서 ${mine.length}건` : "내가 결재할 문서가 없습니다"}</h1>
-    <p class="lede">에이전트나 작성자가 만든 초안입니다. 원문을 확인하고 승인하거나 반려하세요. 승인한 문서만 보관함(outbox)으로 내보낼 수 있습니다.</p>
-    <section aria-labelledby="h-pending">
-      <h2 class="section" id="h-pending">내가 결재할 문서</h2>
-      <div class="ledger">${mine.map(ledgerRow).join("") || (pending.length
-        ? `<div class="ledger-empty"><p>지금 내가 결재할 수 있는 초안은 없습니다.</p></div>` : emptyPending)}</div>
-    </section>
-    ${others.length ? `<section aria-labelledby="h-others">
-      <h2 class="section" id="h-others">다른 사람이 결재할 문서</h2>
-      <p class="section-note">결재 대기 중이지만 내가 결재할 수 없는 문서입니다. 이유는 각 줄에 적혀 있습니다.</p>
-      <div class="ledger">${others.map(ledgerRow).join("")}</div>
-    </section>` : ""}
-    <section aria-labelledby="h-recent">
-      <h2 class="section" id="h-recent">최근 처리</h2>
-      <div class="ledger">${rest.map(ledgerRow).join("") || `<div class="ledger-empty"><p>아직 처리한 문서가 없습니다.</p></div>`}</div>
-    </section>`;
+  let items = [];       // 지금까지 받은 문서 전부
+  let cursor = null;    // 다음 묶음을 받을 때 쓸 표시 (없으면 끝)
+  const first = await api(`/runs?limit=${PAGE}`);
+  items = first.items || [];
+  cursor = first.next_cursor || null;
+
+  const draw = (focusMore = false) => {
+    /* 결재 대기를 둘로 나눈다 (기준은 서버가 준 can_decide):
+       - mine  : 내가 결재할 수 있는 문서
+       - others: 결재 대기지만 내가 할 수 없는 문서 (내가 요청한 초안 → 4-eyes, 결재 권한 없음 등)
+       F3: 작업 워커가 아직 만드는 중인 문서(대기 중·실행 중)는 따로 모아 보여 준다. */
+    const pending = items.filter((r) => r.status === "pending_review");
+    const mine = pending.filter(mineToDecide);
+    const others = pending.filter((r) => !mineToDecide(r));
+    const active = items.filter((r) => ACTIVE.has(r.status));
+    const rest = items.filter((r) => r.status !== "pending_review" && !ACTIVE.has(r.status));
+    const emptyPending = `<div class="ledger-empty">
+          <p>대기 중인 초안이 없습니다.</p>
+          <a class="btn secondary" href="#/disclosure">오늘 공시 브리핑 만들기</a>
+          <a class="btn secondary" href="#/rebalancing">리밸런싱 주문 만들기</a></div>`;
+    main.innerHTML = `
+      <h1 class="page-title">${mine.length ? `결재할 문서 ${mine.length}건` : "내가 결재할 문서가 없습니다"}</h1>
+      <p class="lede">에이전트나 작성자가 만든 초안입니다. 원문을 확인하고 승인하거나 반려하세요. 승인한 문서만 보관함(outbox)으로 내보낼 수 있습니다.</p>
+      <section aria-labelledby="h-pending">
+        <h2 class="section" id="h-pending">내가 결재할 문서</h2>
+        <div class="ledger">${mine.map(ledgerRow).join("") || (pending.length
+          ? `<div class="ledger-empty"><p>지금 내가 결재할 수 있는 초안은 없습니다.</p></div>` : emptyPending)}</div>
+      </section>
+      ${others.length ? `<section aria-labelledby="h-others">
+        <h2 class="section" id="h-others">다른 사람이 결재할 문서</h2>
+        <p class="section-note">결재 대기 중이지만 내가 결재할 수 없는 문서입니다. 이유는 각 줄에 적혀 있습니다.</p>
+        <div class="ledger">${others.map(ledgerRow).join("")}</div>
+      </section>` : ""}
+      ${active.length ? `<section aria-labelledby="h-active">
+        <h2 class="section" id="h-active">만드는 중</h2>
+        <p class="section-note">서버의 작업 워커가 단계를 차례로 처리하고 있습니다. 끝나면 결재 대기로 올라옵니다. 문서를 열면 진행 상황을 볼 수 있습니다.</p>
+        <div class="ledger">${active.map(ledgerRow).join("")}</div>
+      </section>` : ""}
+      <section aria-labelledby="h-recent">
+        <h2 class="section" id="h-recent" tabindex="-1">최근 처리</h2>
+        <div class="ledger">${rest.map(ledgerRow).join("") || `<div class="ledger-empty"><p>아직 처리한 문서가 없습니다.</p></div>`}</div>
+        ${cursor ? `<div class="more-row"><button class="btn secondary" id="more" type="button">더 보기</button>
+          <span class="muted">지금 ${items.length}건 표시</span></div>` : ""}
+      </section>`;
+    const more = document.getElementById("more");
+    if (!more) {
+      if (focusMore) document.getElementById("h-recent").focus?.();  // 마지막 묶음이면 제목으로
+      return;
+    }
+    if (focusMore) more.focus();  // 키보드 사용자가 이어서 "더 보기"를 누를 수 있게 포커스를 돌려준다
+    more.addEventListener("click", async () => {
+      busy(more, true);
+      try {
+        const next = await api(`/runs?limit=${PAGE}&cursor=${encodeURIComponent(cursor)}`);
+        items = items.concat(next.items || []);
+        cursor = next.next_cursor || null;
+        draw(true);
+      } catch (e) {
+        toast(`더 불러오지 못했습니다: ${e.message}`);
+        busy(more, false);
+      }
+    });
+  };
+  draw();
 }
 
 // ---------------- 실행 단계 표시 ----------------
 
-function stepsHTML(names) {
-  return `<ol class="steps">${names.map((n, i) => `<li data-s="idle" data-i="${i}">
-      <span><span class="step-name">${esc(n)}</span><div class="step-out"></div></span></li>`).join("")}</ol>`;
+/* F3: 단계 순서는 서버(작업 워커)가 정한다. 화면은 "실행해 주세요"를 한 번 보내고,
+   진행 상황은 SSE(서버가 보내 주는 소식 연결, EventSource)로 받아 아래 단계 목록을 갱신한다.
+   브라우저를 닫아도 작업은 서버에서 끝까지 간다.
+
+   서버가 보내는 단계 이름(step)이 조금 달라도 같은 줄에 표시되도록 별명 목록을 둔다.
+   [화면에서 쓰는 키, 표시 이름, 서버가 쓸 수 있는 이름들] */
+const STEP_DEFS = {
+  rebalancing: [
+    ["compute", "주문 계산", ["compute", "computed", "plan", "compute_rebalance"]],
+    ["compliance", "한도 점검", ["compliance", "check_compliance"]],
+    ["validate", "독립 재계산 검증", ["validate", "validation", "validate_orders"]],
+    ["sheet", "주문지 작성", ["sheet", "order_sheet", "write_order_sheet"]],
+    ["email", "증권사 메일 초안", ["email", "email_draft", "draft_order_email"]],
+  ],
+  disclosure: [
+    ["fetch", "DART에서 공시 수집", ["fetch", "fetched", "fetch_disclosures"]],
+    ["analyze", "분류하고 핵심 수치 추출", ["analyze", "analyzed", "analyze_disclosures"]],
+    ["draft", "브리핑 초안 작성", ["draft", "briefing_draft", "draft_briefing"]],
+  ],
+};
+// 서버의 단계 이름 → 화면 키. 목록에 없는 이름이면 그대로 쓴다 (새 단계가 생겨도 줄이 추가되어 보인다).
+function stepKey(kind, name) {
+  const d = (STEP_DEFS[kind] || []).find(([, , alias]) => alias.includes(name));
+  return d ? d[0] : name;
 }
-function setStep(root, i, s, out) {
-  const li = root.querySelector(`.steps li[data-i="${i}"]`);
-  li.dataset.s = s;
-  if (out !== undefined) li.querySelector(".step-out").innerHTML = out;
+function stepLabel(kind, key) {
+  const d = (STEP_DEFS[kind] || []).find(([k]) => k === key);
+  return d ? d[1] : key;
 }
-function resetSteps(root) {
-  root.querySelectorAll(".steps li").forEach((li) => { li.dataset.s = "idle"; li.querySelector(".step-out").innerHTML = ""; });
+
+// 단계 목록 HTML. 처음에는 모두 "아직" 상태(idle)로 그린다.
+function stepsHTML(kind) {
+  return `<ol class="steps">${(STEP_DEFS[kind] || []).map(([k, label]) => stepLi(k, label)).join("")}</ol>`;
+}
+function stepLi(key, label) {
+  return `<li data-s="idle" data-key="${esc(key)}">
+      <span><span class="step-name">${esc(label)}</span><div class="step-out"></div></span></li>`;
+}
+
+// 서버가 준 단계 상태 → 화면의 표시 상태 (app.css 의 .steps li[data-s=...] 색과 기호)
+const STEP_VIEW = { pending: "idle", skipped: "idle", running: "running", done: "done", refused: "stopped", failed: "failed" };
+
+/* 단계가 끝났을 때 한 줄 요약. 숫자는 서버가 계산한 값을 그대로 쓴다 (화면에서 계산하지 않음).
+   값이 없으면 "-" 로 보이게 해서 모양이 조금 달라도 화면이 깨지지 않게 한다. */
+function stepSummary(key, r) {
+  r = r || {};
+  const v = (x) => (x === null || x === undefined ? "-" : esc(x));
+  switch (key) {
+    case "compute":
+      return `주문 ${v(r.n_orders)}건 (매도 ${won(r.total_sell_krw)}원, 매수 ${won(r.total_buy_krw)}원)${r.scaled ? " · 현금 부족으로 매수 축소" : ""}`;
+    case "compliance":
+      return `통과${r.warnings?.length ? " · 경고 " + esc(r.warnings.join(", ")) : ""}`;
+    case "validate":
+      return r.metrics ? `통과 · 목표 이탈 종목 ${v(r.metrics.M1_off_target_before)} → ${v(r.metrics.M1_off_target_after)}` : "통과";
+    case "sheet":
+      return "order_sheet.xlsx";
+    case "email":
+    case "draft": {
+      const src = r.source === "llm" ? "Claude" : r.source === "template_fallback" || r.source === "template" ? "템플릿 (Claude 사용 불가)" : v(r.source);
+      return r.source ? `문장 출처 ${src}, 반려 ${v(r.rejections)}회` : "작성함";
+    }
+    case "fetch": {
+      const miss = r.missing_companies?.length ? ` · 고유번호 없음: ${esc(r.missing_companies.join(", "))}` : "";
+      return `${v(r.range)} · 전체 ${v(r.n_disclosures)}건 중 새 공시 ${v(r.n_new)}건${miss}`;
+    }
+    case "analyze":
+      return r.counts ? `중요 ${v(r.counts.high)}건, 참고 ${v(r.counts.medium)}건, 그 외 ${v(r.counts.low)}건${
+        r.classify ? ` (규칙 ${v(r.classify.n_rule)}, LLM ${v(r.classify.n_llm)}, 미분류 ${v(r.classify.n_unclassified)})` : ""}` : "분류함";
+    default:
+      return "끝남";
+  }
+}
+// 단계가 멈춘(refused) 이유. 서버가 준 사유를 그대로 보여 준다.
+function refusedText(key, s) {
+  const r = s.result || {};
+  if (r.reason) return esc(r.reason);
+  if (r.blocked_by?.length) return `위반 ${esc(r.blocked_by.join(", "))}`;
+  if (r.failed?.length) return `실패 ${esc(r.failed.join(", "))}`;
+  if (s.error) return esc(s.error);
+  return key === "sheet" ? "만들지 않음: 위 점검을 통과하지 못했습니다" : "중단됨";
+}
+// 단계가 실행 중일 때 보여 줄 설명
+const RUNNING_TEXT = {
+  fetch: "관심 종목마다 DART를 조회하고 있습니다", analyze: "제목을 규칙으로 분류하고 있습니다",
+  draft: "중요 공시마다 설명 문장을 쓰고 숫자를 대조하고 있습니다", email: "메일 문장을 쓰고 숫자를 대조하고 있습니다",
+};
+
+/* 지금 열려 있는 진행 상황 연결. 한 번에 하나만 둔다.
+   화면을 옮기거나(route) 로그아웃하면 closeLive() 로 닫는다 → 연결이 쌓이지(누수) 않는다. */
+let LIVE = null;
+function closeLive() {
+  if (LIVE) { LIVE.close(); LIVE = null; }
+}
+
+const fmtClock = (iso) => {
+  const d = new Date(iso);
+  // 서버 시각(+09:00)을 다른 화면 시각들처럼 한국 시간으로 보여 준다 (이 컴퓨터의 시간대와 상관없이)
+  return isNaN(d) ? "" : d.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Seoul" });
+};
+
+/* 진행 상황 상자(runner) 안의 단계 목록을 run 하나의 SSE 에 연결한다.
+   - root    : .steps, .runner-status, .runner-live 가 들어 있는 요소
+   - onFinish: 작업이 끝났을 때(done 이벤트) 부른다. 인자는 마지막 run 상태와 단계 정보.
+   서버는 연결 직후 현재 상태를 전부 한 번 보내 주므로, 중간에 열어도(문서 상세) 지금까지의 진행이 그려진다. */
+function watchRun(runId, kind, root, onFinish) {
+  closeLive();
+  const status = root.querySelector(".runner-status");
+  const live = root.querySelector(".runner-live");
+  const steps = {};        // 화면 키 → 마지막으로 받은 단계 정보
+  let runStatus = "queued";
+  let finished = false;
+  const es = new EventSource(`${V1}/runs/${encodeURIComponent(runId)}/events`);
+  LIVE = es;
+  const mine = () => LIVE === es;  // 이미 닫힌(다른 화면으로 옮긴) 연결의 소식은 무시한다
+  // 연결(또는 자동 재연결) 직후 서버가 현재 상태를 한꺼번에 보내는 동안은 알림을 쉬는 시각
+  let quietUntil = Date.now() + 500;
+  es.onopen = () => { quietUntil = Date.now() + 500; };
+
+  // 화면 읽기 프로그램 알림: 단계가 "끝날 때"만 한 번씩 (진행 중 잦은 알림은 시끄럽다)
+  const announce = (msg) => { live.textContent = msg; };
+
+  const showStatus = () => {
+    const shown = runStatus;  // 서버가 보낸 run 상태 그대로 (queued → running → 최종 순서로 온다)
+    const note = {
+      queued: "작업 워커가 곧 시작합니다. 이 화면을 떠나도 작업은 서버에서 계속됩니다.",
+      running: "서버가 단계를 차례로 처리하고 있습니다. 이 화면을 떠나도 작업은 계속됩니다.",
+    }[shown];
+    status.innerHTML = `${stateTag(shown)}${note ? ` <span class="muted">${esc(note)}</span>` : ""}`;
+  };
+  showStatus();
+
+  const paint = (s) => {
+    const key = stepKey(kind, s.step);
+    const prev = steps[key]?.status;
+    steps[key] = s;
+    let li = root.querySelector(`.steps li[data-key="${CSS.escape(key)}"]`);
+    if (!li) {  // 화면이 모르는 새 단계: 목록 끝에 줄을 추가한다
+      root.querySelector(".steps").insertAdjacentHTML("beforeend", stepLi(key, stepLabel(kind, key)));
+      li = root.querySelector(`.steps li[data-key="${CSS.escape(key)}"]`);
+    }
+    const out = li.querySelector(".step-out");
+    // 서버가 "끝남(done)"이라 해도 점검 결과가 통과가 아니면 멈춤으로 보여 준다 (안전 쪽으로)
+    const blocked = s.status === "done" && s.result?.passed === false;
+    li.dataset.s = blocked ? "stopped" : STEP_VIEW[s.status] || "idle";
+    if (s.status === "running") out.innerHTML = esc(RUNNING_TEXT[key] || "처리하고 있습니다");
+    else if (s.status === "done") out.innerHTML = blocked ? refusedText(key, s) : stepSummary(key, s.result);
+    else if (s.status === "refused") out.innerHTML = refusedText(key, s);
+    else if (s.status === "failed") {
+      out.innerHTML = `오류: ${esc(s.error || "처리하지 못했습니다")}`;
+      checkRetry(key, li, out);
+    } else if (s.status === "skipped") out.textContent = "실행하지 않음 (앞 단계에서 멈춤)";
+    else out.innerHTML = "";
+    // 연결 직후 한 번에 받는 "현재 상태 전부"는 알리지 않고, 그 뒤 실제로 끝난 단계만 알린다
+    if (Date.now() > quietUntil && prev !== s.status && ["done", "refused", "failed"].includes(s.status)) {
+      const word = s.status === "done" && !blocked ? "끝남" : s.status === "failed" ? "오류" : "멈춤";
+      announce(`${stepLabel(kind, key)}: ${word}`);
+    }
+  };
+
+  /* 단계가 실패(failed)했을 때: 외부 호출(DART·Claude) 단계는 서버가 잠시 뒤 다시 시도한다.
+     그 계획(job.attempts = 몇 번째 시도, job.run_after = 언제 다시)을 문서 정보에서 읽어 "다시 시도 예정"으로 보여 준다. */
+  const checkRetry = async (key, li, out) => {
+    try {
+      const d = await api(`/runs/${encodeURIComponent(runId)}`);
+      // 기다리는 사이 화면을 옮겼거나, 그 단계가 이미 다시 시작됐으면 표시하지 않는다
+      if (!mine() || steps[key]?.status !== "failed") return;
+      const job = d.job || {};
+      const st = d.status ?? d.run?.status;
+      if (ACTIVE.has(st) && job.run_after) {
+        li.dataset.s = "retry";
+        const tries = job.max_attempts ? `${job.attempts}/${job.max_attempts}번째 시도 후` : `${job.attempts ?? "?"}번 시도 후`;
+        out.insertAdjacentHTML("beforeend", `<br><span class="retry-note">다시 시도 예정 · ${esc(tries)}, ${esc(fmtClock(job.run_after))} 이후</span>`);
+      }
+    } catch { /* 보조 정보라 못 받아도 오류 표시는 그대로 */ }
+  };
+
+  const parse = (e) => { try { return JSON.parse(e.data); } catch { return null; } };
+  es.addEventListener("step", (e) => { if (!mine()) return; const s = parse(e); if (s) paint(s); });
+  es.addEventListener("run", (e) => {
+    if (!mine()) return;
+    const r = parse(e);
+    if (!r?.status) return;
+    runStatus = r.status;
+    showStatus();
+  });
+  es.addEventListener("done", async (e) => {
+    if (!mine() || finished) return;
+    finished = true;
+    const r = parse(e);
+    if (r?.status) runStatus = r.status;
+    // 끝났으면 직접 닫는다. 안 닫으면 EventSource 가 자동으로 다시 연결해 버린다.
+    closeLive();
+    // done 에 최종 상태가 없고 마지막 run 소식도 "진행 중"이었으면, 문서 정보에서 최종 상태를 한 번 확인한다
+    if (ACTIVE.has(runStatus)) {
+      try { runStatus = normRun(await api(`/runs/${encodeURIComponent(runId)}`)).status || runStatus; } catch { /* 그대로 */ }
+    }
+    showStatus();
+    // 끝까지 실행되지 않은 단계는 "실행하지 않음"으로 표시
+    root.querySelectorAll('.steps li[data-s="idle"] .step-out').forEach((o) => { if (!o.textContent) o.textContent = "실행하지 않음"; });
+    announce(`작업 끝: ${STATE[runStatus] || runStatus}`);
+    onFinish?.(runStatus, steps);
+  });
+  /* 연결 오류: 잠깐 끊긴 것은 EventSource 가 스스로 다시 연결한다 (readyState = CONNECTING).
+     완전히 닫혔으면(로그인 만료·문서 없음 등) 서버에 직접 물어서 이유를 확인한다 (401 이면 api() 가 로그인 화면으로). */
+  es.onerror = async () => {
+    if (!mine() || es.readyState !== EventSource.CLOSED) return;
+    LIVE = null;
+    try {
+      await api(`/runs/${encodeURIComponent(runId)}`);
+      status.innerHTML = `<span class="muted">진행 상황 연결이 끊겼습니다. 작업은 서버에서 계속됩니다.</span>
+        <button class="btn secondary small" type="button" data-reconnect>다시 연결</button>`;
+      status.querySelector("[data-reconnect]").addEventListener("click", () => watchRun(runId, kind, root, onFinish));
+    } catch (err) {
+      if (err.status !== 401) status.innerHTML = `<span class="bad-text">${esc(err.message)}</span>`;
+    }
+  };
+  return es;
+}
+
+// 진행 상황 상자에 들어갈 공통 부품: 상태 한 줄, 단계 목록, 화면 읽기 프로그램용 알림(보이지 않음), 끝난 뒤 버튼 자리
+function runnerBody(kind) {
+  return `<p class="runner-status"></p>
+      ${stepsHTML(kind)}
+      <p class="sr-only runner-live" aria-live="polite" aria-atomic="true"></p>
+      <div class="runner-end"></div>`;
+}
+function resetRunner(root, kind) {
+  root.querySelector(".steps").outerHTML = stepsHTML(kind);
+  root.querySelector(".runner-status").innerHTML = "";
+  root.querySelector(".runner-live").textContent = "";
   root.querySelector(".runner-end").innerHTML = "";
+}
+
+/* 작업이 끝났을 때 상자 아래에 보여 줄 안내와 버튼 (문서 상세로 가는 길) */
+function finishHTML(kind, runId, st, steps) {
+  const href = `#/run/${esc(runId)}`;
+  if (st === "pending_review") {
+    return `<a class="btn" href="${href}">${kind === "disclosure" ? "브리핑 검토하기" : "주문 검토하기"}</a><span class="muted">결재 대기로 올라갔습니다.</span>`;
+  }
+  if (st === "refused") {
+    return kind === "rebalancing"
+      ? `<a class="btn secondary" href="${href}">차단 사유 보기</a><span class="muted">한도·검증 실패는 화면에서 우회할 수 없습니다. 목표 비중이나 설정을 확인하세요.</span>`
+      : `<a class="btn secondary" href="${href}">문서 보기</a><span class="muted">작업이 멈췄습니다. 사유는 위 단계에 적혀 있습니다.</span>`;
+  }
+  if (st === "failed") {
+    return `<a class="btn secondary" href="${href}">문서 보기</a><span class="muted">작업이 실패했습니다. 다시 시도해도 계속되면 서버 기록을 확인하세요.</span>`;
+  }
+  // 새 공시가 없으면 브리핑을 만들지 않고 끝난다
+  if (kind === "disclosure" && steps?.fetch?.result?.n_new === 0) {
+    return `<span class="muted">새 공시가 없어 브리핑을 만들지 않았습니다.</span>`;
+  }
+  return `<a class="btn secondary" href="${href}">문서 보기</a>`;
+}
+
+// 지난 목록(공시·리밸런싱 화면 아래)만 다시 그린다. 작업이 끝난 뒤 새 문서가 보이게.
+async function refreshPast(kind, emptyText) {
+  try {
+    const { items } = await api(`/runs?kind=${kind}&limit=20`);
+    const box = document.getElementById("past");
+    if (box) box.innerHTML = items.map(ledgerRow).join("") || `<div class="ledger-empty"><p>${esc(emptyText)}</p></div>`;
+  } catch { /* 보조 정보 */ }
 }
 
 // ---------------- 공시 브리핑 ----------------
 
 async function viewDisclosure() {
-  const [{ runs }, st] = await Promise.all([api("/api/runs"), api("/api/status")]);
-  const past = runs.filter((r) => r.kind === "disclosure");
+  // 지난 브리핑은 서버에서 종류(kind)로 골라 받는다
+  const [{ items: past }, st] = await Promise.all([api("/runs?kind=disclosure&limit=20"), api("/status")]);
   const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
   // 실행 권한(run)이 없으면 버튼을 비활성으로 두고 이유를 한 줄 적는다. 서버도 403 으로 막는다.
-  const mayRun = can("run");
+  const mayRun = canRun("disclosure");
   main.innerHTML = `
     <h1 class="page-title">관심 종목 공시 브리핑</h1>
     <p class="lede">DART에서 관심 종목의 새 공시를 모아 중요한 것만 골라 브리핑 초안을 만듭니다. 중요도는 분류 규칙이 정하고, 유상증자·전환사채는 신주 수와 희석률 같은 수치를 함께 붙입니다.</p>
@@ -316,45 +634,38 @@ async function viewDisclosure() {
         <button class="btn" id="go" ${st.dart_key && mayRun ? "" : "disabled"} ${mayRun ? "" : `aria-describedby="go-perm"`}>공시 모아서 브리핑 만들기</button>
       </form>
       ${mayRun ? "" : `<p class="perm-note" id="go-perm">${esc(noPermText("run"))}</p>`}
-      ${stepsHTML(["DART에서 공시 수집", "분류하고 핵심 수치 추출", "브리핑 초안 작성"])}
-      <div class="runner-end" aria-live="polite"></div>
+      ${runnerBody("disclosure")}
     </section>
     <section aria-labelledby="h-past">
       <h2 class="section" id="h-past">지난 브리핑</h2>
-      <div class="ledger">${past.map(ledgerRow).join("") || `<div class="ledger-empty"><p>아직 만든 브리핑이 없습니다.</p></div>`}</div>
+      <div class="ledger" id="past">${past.map(ledgerRow).join("") || `<div class="ledger-empty"><p>아직 만든 브리핑이 없습니다.</p></div>`}</div>
     </section>`;
 
   const root = document.getElementById("runner");
+  const btn = document.getElementById("go");
+  const done = () => { busy(btn, false); btn.disabled = !(st.dart_key && mayRun); };
   document.getElementById("f").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const btn = document.getElementById("go");
     busy(btn, true);
-    resetSteps(root);
+    resetRunner(root, "disclosure");
     const end = root.querySelector(".runner-end");
-    let i = 0;
     try {
-      setStep(root, 0, "running", "관심 종목마다 DART를 조회하고 있습니다");
-      const f = await post("/api/disclosure/fetch", { date: document.getElementById("d").value, lookback_days: Number(document.getElementById("lb").value) });
-      if (f.refused) { setStep(root, 0, "stopped", esc(f.reason)); return; }
-      const miss = f.missing_companies.length ? ` · 고유번호 없음: ${esc(f.missing_companies.join(", "))}` : "";
-      setStep(root, 0, "done", `${esc(f.range)} · 전체 ${f.n_disclosures}건 중 새 공시 ${f.n_new}건${miss}`);
-      if (f.n_new === 0) { end.innerHTML = `<span class="muted">새 공시가 없어 브리핑을 만들지 않았습니다.</span>`; return; }
-      i = 1;
-      setStep(root, 1, "running", "제목을 규칙으로 분류하고 있습니다");
-      const a = await post(`/api/disclosure/${f.run_id}/analyze`);
-      if (a.refused) { setStep(root, 1, "stopped", esc(a.reason)); return; }
-      setStep(root, 1, "done", `중요 ${a.counts.high}건, 참고 ${a.counts.medium}건, 그 외 ${a.counts.low}건 (규칙 ${a.classify.n_rule}, LLM ${a.classify.n_llm}, 미분류 ${a.classify.n_unclassified})`);
-      i = 2;
-      setStep(root, 2, "running", "중요 공시마다 설명 문장을 쓰고 숫자를 대조하고 있습니다");
-      const b = await post(`/api/disclosure/${f.run_id}/draft`);
-      if (b.refused) { setStep(root, 2, "stopped", esc(b.reason)); return; }
-      setStep(root, 2, "done", `문장 출처 ${b.source === "llm" ? "Claude" : b.source === "template_fallback" ? "템플릿 (Claude 사용 불가)" : esc(b.source)}, 반려 ${b.rejections}회`);
-      end.innerHTML = `<a class="btn" href="#/run/${esc(f.run_id)}">브리핑 검토하기</a><span class="muted">결재 대기로 올라갔습니다.</span>`;
+      /* F3: 실행 요청은 한 번만 보낸다. 수집 → 분류 → 초안 순서는 서버의 작업 워커가 진행한다.
+         Idempotency-Key 는 버튼을 누를 때마다 새로 만든다 (같은 클릭이 두 번 전송돼도 한 번만 실행되게). */
+      const r = await post("/runs",
+        { kind: "disclosure", asof: document.getElementById("d").value, lookback_days: Number(document.getElementById("lb").value) },
+        { "Idempotency-Key": newKey() });
+      // 받은 run_id 의 진행 상황(SSE)을 연결해서 단계를 실시간으로 갱신한다
+      watchRun(r.run_id, "disclosure", root, (status, steps) => {
+        end.innerHTML = finishHTML("disclosure", r.run_id, status, steps);
+        done();
+        refreshPast("disclosure", "아직 만든 브리핑이 없습니다.");
+        refreshChrome();
+      });
     } catch (err) {
-      setStep(root, i, "stopped", esc(err.message));
-    } finally {
-      busy(btn, false);
-      refreshChrome();
+      // 요청 자체가 거절됨 (권한 없음·입력 오류 등): 서버가 준 사유를 그대로
+      root.querySelector(".runner-status").innerHTML = `<span class="bad-text">요청하지 못했습니다: ${esc(err.message)}</span>`;
+      done();
     }
   });
 }
@@ -362,9 +673,8 @@ async function viewDisclosure() {
 // ---------------- 리밸런싱 ----------------
 
 async function viewRebalancing() {
-  const [pf, { runs }] = await Promise.all([api("/api/funds"), api("/api/runs")]);
-  const past = runs.filter((r) => r.kind === "rebalancing");
-  const mayRun = can("run");  // 없으면 "주문 만들기" 버튼을 비활성 + 표 위에 이유 한 줄
+  const [pf, { items: past }] = await Promise.all([api("/funds"), api("/runs?kind=rebalancing&limit=20")]);
+  const mayRun = canRun("rebalancing");  // 없으면 "주문 만들기" 버튼을 비활성 + 표 위에 이유 한 줄
   main.innerHTML = `
     <h1 class="page-title">리밸런싱 주문</h1>
     <p class="lede">기준일 ${esc(pf.asof)} 보유내역과 목표 비중을 비교해 주문을 계산합니다. 한도 점검이나 검증에 걸리면 주문지를 만들지 않고 사유를 보여 줍니다. 펀드 데이터는 시연용 가상 데이터입니다.</p>
@@ -382,55 +692,41 @@ async function viewRebalancing() {
     </section>
     <section class="runner" id="runner" aria-labelledby="h-run" hidden>
       <h2 class="section" id="h-run">주문 만들기</h2>
-      ${stepsHTML(["주문 계산", "한도 점검", "독립 재계산 검증", "주문지 작성", "증권사 메일 초안"])}
-      <div class="runner-end" aria-live="polite"></div>
+      ${runnerBody("rebalancing")}
     </section>
     <section aria-labelledby="h-past">
       <h2 class="section" id="h-past">지난 주문</h2>
-      <div class="ledger">${past.map(ledgerRow).join("") || `<div class="ledger-empty"><p>아직 만든 주문이 없습니다.</p></div>`}</div>
+      <div class="ledger" id="past">${past.map(ledgerRow).join("") || `<div class="ledger-empty"><p>아직 만든 주문이 없습니다.</p></div>`}</div>
     </section>`;
 
   const root = document.getElementById("runner");
   main.querySelectorAll("[data-fund]").forEach((btn) => btn.addEventListener("click", async () => {
     const fund = btn.dataset.fund;
+    // 진행 중에는 모든 펀드 버튼을 잠근다 (한 번에 하나씩 지켜보기 위해서. 서버는 여러 개도 처리할 수 있다)
     main.querySelectorAll("[data-fund]").forEach((b) => (b.disabled = true));
+    const unlock = () => {
+      busy(btn, false);
+      main.querySelectorAll("[data-fund]").forEach((b) => (b.disabled = !mayRun));
+    };
     busy(btn, true);
     root.hidden = false;
     root.querySelector("#h-run").textContent = `${fund} 주문 만들기`;
-    resetSteps(root);
+    resetRunner(root, "rebalancing");
     root.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
     const end = root.querySelector(".runner-end");
-    let i = 0, runId = null;
     try {
-      setStep(root, 0, "running");
-      const c = await post(`/api/rebalancing/compute/${fund}`);
-      runId = c.run_id;
-      setStep(root, 0, "done", `주문 ${c.n_orders}건 (매도 ${won(c.total_sell_krw)}원, 매수 ${won(c.total_buy_krw)}원)${c.scaled ? " · 현금 부족으로 매수 축소" : ""}`);
-      i = 1; setStep(root, 1, "running");
-      const k = await post(`/api/rebalancing/${runId}/compliance`);
-      setStep(root, 1, k.passed ? "done" : "stopped", k.passed ? `통과${k.warnings.length ? " · 경고 " + esc(k.warnings.join(", ")) : ""}` : `위반 ${esc(k.blocked_by.join(", "))}`);
-      i = 2; setStep(root, 2, "running");
-      const v = await post(`/api/rebalancing/${runId}/validate`);
-      setStep(root, 2, v.passed ? "done" : "stopped", v.passed ? `통과 · 목표 이탈 종목 ${v.metrics.M1_off_target_before} → ${v.metrics.M1_off_target_after}` : `실패 ${esc(v.failed.join(", "))}`);
-      i = 3; setStep(root, 3, "running");
-      const s = await post(`/api/rebalancing/${runId}/sheet`);
-      if (s.refused) {
-        setStep(root, 3, "stopped", "만들지 않음: 위 점검을 통과하지 못했습니다");
-        end.innerHTML = `<a class="btn secondary" href="#/run/${esc(runId)}">차단 사유 보기</a><span class="muted">한도·검증 실패는 화면에서 우회할 수 없습니다. 목표 비중이나 설정을 확인하세요.</span>`;
-        return;
-      }
-      setStep(root, 3, "done", "order_sheet.xlsx");
-      i = 4; setStep(root, 4, "running", "메일 문장을 쓰고 숫자를 대조하고 있습니다");
-      const m = await post(`/api/rebalancing/${runId}/email`);
-      if (m.refused) { setStep(root, 4, "stopped", esc(m.reason)); return; }
-      setStep(root, 4, "done", `문장 출처 ${m.source === "llm" ? "Claude" : "템플릿 (Claude 사용 불가)"}, 반려 ${m.rejections}회`);
-      end.innerHTML = `<a class="btn" href="#/run/${esc(runId)}">주문 검토하기</a><span class="muted">결재 대기로 올라갔습니다.</span>`;
+      /* F3: 실행 요청을 한 번 보내면 끝. 계산 → 한도 → 검증 → 주문지 → 메일 순서는 서버의 작업 워커가 진행한다.
+         Idempotency-Key 는 버튼을 누를 때마다 새로 만든다 (두 번 눌림·재전송으로 주문이 두 번 만들어지지 않게). */
+      const r = await post("/runs", { kind: "rebalancing", fund_id: fund }, { "Idempotency-Key": newKey() });
+      watchRun(r.run_id, "rebalancing", root, (status, steps) => {
+        end.innerHTML = finishHTML("rebalancing", r.run_id, status, steps);
+        unlock();
+        refreshPast("rebalancing", "아직 만든 주문이 없습니다.");
+        refreshChrome();
+      });
     } catch (err) {
-      setStep(root, i, "stopped", esc(err.message));
-    } finally {
-      busy(btn, false);
-      main.querySelectorAll("[data-fund]").forEach((b) => (b.disabled = !mayRun));
-      refreshChrome();
+      root.querySelector(".runner-status").innerHTML = `<span class="bad-text">요청하지 못했습니다: ${esc(err.message)}</span>`;
+      unlock();
     }
   }));
 }
@@ -516,7 +812,7 @@ function kyuljaeHTML(run, stampNow = false) {
   const drafter = drafterName(run);
   const draftAt = a?.history?.find((h) => h.event === "draft_created")?.at;
   let cell;
-  if (!a) cell = `<div class="k-cell wait"><span class="k-wait">${run.status === "blocked" ? "결재 불가" : "초안 없음"}</span></div>`;
+  if (!a) cell = `<div class="k-cell wait"><span class="k-wait">${isBlocked(run) || run.status === "failed" ? "결재 불가" : "초안 없음"}</span></div>`;
   else if (a.status === "approved") cell = `<div class="k-cell"><span class="seal ${stampNow ? "stamp" : ""}" role="img" aria-label="${esc(a.reviewer)} 승인"><span>${esc(a.reviewer)}<small>승인</small></span></span><span class="k-when">${esc(time(a.decided_at))}</span></div>`;
   else if (a.status === "rejected") cell = `<div class="k-cell rejected"><span class="k-name">${esc(a.reviewer)}</span><span class="k-when">${esc(time(a.decided_at))}</span></div>`;
   else if (a.status === "invalidated") cell = `<div class="k-cell invalidated"><span class="k-wait">파일이 바뀌어 다시 만들어야 합니다</span></div>`;
@@ -577,12 +873,14 @@ function panelHTML(run, stampNow) {
 
 function docHTML(run) {
   if (run.kind === "disclosure") {
-    if (!run.briefing) return `<div class="sheet"><p class="muted">아직 브리핑 초안이 없습니다. 공시 브리핑 화면에서 다시 만들어 주세요.</p></div>`;
+    if (!run.briefing) return `<div class="sheet"><p class="muted">${["failed", "refused"].includes(run.status)
+      ? "이 작업은 브리핑을 만들지 못하고 끝났습니다. 아래 실행 단계에서 사유를 확인하세요."
+      : "아직 브리핑 초안이 없습니다. 공시 브리핑 화면에서 다시 만들어 주세요."}</p></div>`;
     const changed = run.analysis?.meta?.rules_changed_since_fetch ? `<div class="banner note"><strong>수집 후 분류 규칙이 바뀌었습니다.</strong>이 문서는 바뀐 규칙으로 다시 분석한 결과입니다.</div>` : "";
     return `<article class="sheet">${changed}<p class="sheet-label">결재 대상 원문 · briefing.md</p><div class="md">${renderBriefing(run.briefing)}</div></article>`;
   }
-  const blocked = run.status === "blocked" ? `<div class="banner"><strong>한도 점검 또는 검증을 통과하지 못해 주문지를 만들지 않았습니다.</strong>아래 점검 결과에서 사유를 확인하세요. 화면에서는 우회할 수 없습니다.</div>` : "";
-  const orders = run.orders.length ? `<div class="table-wrap"><table>
+  const blocked = isBlocked(run) ? `<div class="banner"><strong>한도 점검 또는 검증을 통과하지 못해 주문지를 만들지 않았습니다.</strong>아래 점검 결과에서 사유를 확인하세요. 화면에서는 우회할 수 없습니다.</div>` : "";
+  const orders = run.orders?.length ? `<div class="table-wrap"><table>
       <thead><tr><th>구분</th><th>종목</th><th class="num">수량</th><th class="num">기준가</th><th class="num">예상금액(원)</th><th class="num">비중 전</th><th class="num">비중 후</th><th class="num">목표</th></tr></thead>
       <tbody>${run.orders.map((o) => `<tr>
         <td class="${o.side === "SELL" ? "side-sell" : "side-buy"}">${o.side === "SELL" ? "매도" : "매수"}${o.scaled === "True" ? " <span class='muted'>(축소)</span>" : ""}</td>
@@ -598,12 +896,92 @@ function docHTML(run) {
     <section><h2 class="section">독립 재계산 검증</h2><div class="box">${checksHTML(run.validation)}</div></section></div>`;
 }
 
+// 한도·검증에 걸려 멈춘 문서인가 (F2 까지는 "blocked", F3 부터는 "refused")
+const isBlocked = (run) => run.status === "blocked" || run.status === "refused";
+
+/* F3 의 문서 상세 응답은 {run, steps, job, approval, artifacts, ...} 모양이다.
+   예전 화면 코드가 쓰던 값(kind, asof, status, meta, files)을 한 곳에서 맞춰 두어 아래 그리기 코드는 그대로 쓴다. */
+function normRun(d) {
+  const r = d.run || {};
+  const meta = d.meta || r.meta || r;
+  const rb = d.rebalancing || {};   // 리밸런싱 전용 정보 (주문·한도 점검·검증)
+  const ds = d.disclosure || {};    // 공시 전용 정보 (분류 결과)
+  const doc = d.document || null;   // 결재 대상 원문 {kind: "briefing" | "order_email", title, text}
+  return {
+    ...d,
+    kind: d.kind ?? r.kind,
+    asof: d.asof ?? r.asof,
+    status: d.status ?? r.status,
+    meta: { ...meta, code_version: meta.code_version ?? r.code_version },
+    orders: d.orders ?? rb.orders ?? [],
+    positions_after: d.positions_after ?? rb.positions_after,
+    compliance: d.compliance ?? rb.compliance,
+    validation: d.validation ?? rb.validation,
+    analysis: d.analysis ?? ds.analysis,
+    briefing: d.briefing ?? (doc?.kind === "briefing" ? doc.text : null),
+    email: d.email ?? (doc?.kind === "order_email" ? { subject: doc.title, text: doc.text } : null),
+    fund_id: meta.fund_id ?? r.fund_id ?? r.params?.fund_id ?? "",
+    // 내려받을 파일 목록: 새 artifacts([{name,size,sha256}])가 있으면 그것, 없으면 예전 files
+    files: d.artifacts ? d.artifacts.map((a) => a.name) : d.files || [],
+    steps: d.steps || [],
+  };
+}
+
+const DOWNLOADS = ["order_sheet.xlsx", "order_email.eml", "briefing.md", "compliance_report.csv"];
+
+// 끝난 작업의 단계 기록 (실패·멈춤일 때 어느 단계에서 왜 멈췄는지 보여 준다)
+function staticStepsHTML(run) {
+  const list = [...run.steps].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
+  if (!list.length) return "";
+  return `<section><h2 class="section">실행 단계</h2><div class="runner"><ol class="steps">${list.map((s) => {
+    const key = stepKey(run.kind, s.step);
+    const out = s.status === "done" ? stepSummary(key, s.result)
+      : s.status === "refused" ? refusedText(key, s)
+      : s.status === "failed" ? `오류: ${esc(s.error || "처리하지 못했습니다")}` : "실행하지 않음";
+    return `<li data-s="${STEP_VIEW[s.status] || "idle"}"><span><span class="step-name">${esc(stepLabel(run.kind, key))}</span><div class="step-out">${out}</div></span></li>`;
+  }).join("")}</ol>${run.job?.attempts ? `<p class="muted" style="margin:var(--s3) 0 0;font-size:13px">시도 ${esc(run.job.attempts)}회${run.job.last_error ? ` · 마지막 오류: ${esc(run.job.last_error)}` : ""}</p>` : ""}</div></section>`;
+}
+
+/* 아직 만드는 중(대기·실행 중)인 문서를 열었을 때: 단계 진행을 실시간으로 보여 주고,
+   끝나면 문서 화면을 자동으로 다시 그린다. 다른 화면으로 가면 route() 가 연결을 닫는다. */
+function viewRunLive(runId, run) {
+  const title = run.kind === "disclosure" ? `관심 종목 공시 브리핑 ${run.asof}` : `${run.fund_id} 리밸런싱 주문 ${run.asof}`;
+  main.innerHTML = `
+    <a class="back" href="#/">결재함으로</a>
+    <h1 class="page-title">${esc(title)}</h1>
+    <p class="lede">서버의 작업 워커가 이 문서를 만들고 있습니다. 끝나면 이 화면이 결재할 수 있는 문서로 바뀝니다.</p>
+    <section class="runner" id="runner" aria-labelledby="h-run">
+      <h2 class="section" id="h-run">진행 상황</h2>
+      ${runnerBody(run.kind)}
+    </section>`;
+  const here = location.hash;
+  const root = document.getElementById("runner");
+  watchRun(runId, run.kind, root, (status) => {
+    // 그사이 다른 화면으로 옮겼으면 다시 그리지 않는다
+    if (location.hash !== here) return;
+    // 서버가 아직 "진행 중"이라고 하면 자동으로 다시 그리지 않는다 (같은 화면을 끝없이 다시 여는 일 방지)
+    if (ACTIVE.has(status)) {
+      root.querySelector(".runner-end").innerHTML = `<button class="btn secondary" type="button" onclick="route()">새로 고침</button>`;
+      return;
+    }
+    viewRun(runId).catch((e) => { if (e.status !== 401) toast(e.message); });
+    refreshChrome();
+  });
+}
+
 async function viewRun(runId, stampNow = false) {
-  const run = await api(`/api/runs/${runId}`);
+  const run = normRun(await api(`/runs/${encodeURIComponent(runId)}`));
+  if (ACTIVE.has(run.status)) return viewRunLive(runId, run);
   const m = run.meta;
-  const title = run.kind === "disclosure" ? `관심 종목 공시 브리핑 ${run.asof}` : `${m.fund_id} 리밸런싱 주문 ${run.asof}`;
-  const dl = run.files.filter((f) => ["order_sheet.xlsx", "order_email.eml", "briefing.md", "compliance_report.csv"].includes(f))
-    .map((f) => `<a href="/api/runs/${esc(runId)}/files/${esc(f)}" download>${esc(f)}</a>`).join("");
+  const title = run.kind === "disclosure" ? `관심 종목 공시 브리핑 ${run.asof}` : `${run.fund_id} 리밸런싱 주문 ${run.asof}`;
+  // 파일 내려받기 주소도 v1 (/api/v1/runs/{id}/artifacts/{파일 이름})
+  // 서버가 준 주소(url)가 우리 v1 주소일 때만 그대로 쓰고, 아니면 이름으로 주소를 만든다
+  const urlOf = (f) => {
+    const u = (run.artifacts || []).find((a) => a.name === f)?.url;
+    return typeof u === "string" && u.startsWith(`${V1}/`) ? u : `${V1}/runs/${encodeURIComponent(runId)}/artifacts/${encodeURIComponent(f)}`;
+  };
+  const dl = run.files.filter((f) => DOWNLOADS.includes(f))
+    .map((f) => `<a href="${esc(urlOf(f))}" download>${esc(f)}</a>`).join("");
   const src = run.draft_meta ? (run.draft_meta.n_llm !== undefined
     ? (run.draft_meta.n_llm ? `Claude ${run.draft_meta.n_llm}건, 템플릿 ${run.draft_meta.n_template}건` : "템플릿 (Claude 사용 불가)")
     : (run.draft_meta.source === "llm" ? "Claude" : "템플릿 (Claude 사용 불가)")) : null;
@@ -613,7 +991,7 @@ async function viewRun(runId, stampNow = false) {
       <div>
         <h1 class="page-title">${esc(title)}</h1>
         <dl class="doc-meta">
-          <div><dt>상태</dt><dd>${stateTag(run.status === "blocked" ? "blocked" : run.approval?.status || run.status)}</dd></div>
+          <div><dt>상태</dt><dd>${stateTag(isBlocked(run) ? run.status : run.approval?.status || run.status)}</dd></div>
           <div><dt>run</dt><dd>${esc(runId)}</dd></div>
           ${src ? `<div><dt>문장 출처</dt><dd>${esc(src)}</dd></div>` : ""}
           <div><dt>코드 버전</dt><dd>${esc((m.code_version || "").slice(0, 7))}</dd></div>
@@ -622,6 +1000,7 @@ async function viewRun(runId, stampNow = false) {
       ${dl ? `<div class="downloads" aria-label="파일 내려받기">${dl}</div>` : ""}
     </div>
     <div class="desk">${docHTML(run)}${panelHTML(run, stampNow)}</div>
+    ${run.status === "failed" || (isBlocked(run) && run.kind === "disclosure") ? staticStepsHTML(run) : ""}
     <section><h2 class="section">이 문서의 실행 기록</h2>${auditTable(run.audit)}</section>`;
 
   const form = document.getElementById("decide");
@@ -636,7 +1015,7 @@ async function viewRun(runId, stampNow = false) {
       busy(b, true);
       try {
         // 누가 결재했는지는 보내지 않는다. 서버가 로그인 세션으로 정한다.
-        await post(`/api/runs/${runId}/decision`, { decision: b.dataset.d, comment });
+        await post(`/runs/${encodeURIComponent(runId)}/approval`, { decision: b.dataset.d, comment });
         const rejectMsg = run.kind === "disclosure" ? "반려했습니다. 이 브리핑의 공시는 다음 수집 때 다시 올라옵니다." : "반려했습니다.";
         toast(b.dataset.d === "approve" ? "승인했습니다." : rejectMsg);
         await viewRun(runId, b.dataset.d === "approve");
@@ -651,7 +1030,7 @@ async function viewRun(runId, stampNow = false) {
   if (ex) ex.addEventListener("click", async () => {
     busy(ex, true);
     try {
-      const r = await post(`/api/runs/${runId}/export`);
+      const r = await post(`/runs/${encodeURIComponent(runId)}/export`);
       if (r.exported) toast("보관함(outbox)으로 내보냈습니다.");
       else toast(`내보내지 못했습니다: ${r.reason}`);
       await viewRun(runId);
@@ -683,7 +1062,7 @@ function auditTable(recs) {
 }
 
 async function viewLog(day) {
-  const d = await api(`/api/audit${day ? `?date=${day}` : ""}`);
+  const d = await api(`/audit${day ? `?date=${encodeURIComponent(day)}` : ""}`);
   main.innerHTML = `
     <h1 class="page-title">실행 기록</h1>
     <p class="lede">누가 어떤 도구를 언제 실행했는지 모두 남습니다. 에이전트, 스크립트, 예약 실행, 사람(터미널·화면)이 구분되고, 로그인한 계정 이름이 함께 남습니다. 원본은 outputs/날짜/audit.jsonl 입니다.</p>

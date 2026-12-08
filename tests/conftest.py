@@ -10,8 +10,10 @@ REBAL_DATABASE_URL 로 PostgreSQL 을 주면(CI) 모든 테스트가 한 DB 를 
 
 from __future__ import annotations
 
+import os
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 import pandas as pd
@@ -19,6 +21,12 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
+
+# 안전망 (F3): 테스트 프로세스의 기본 REBAL_HOME 을 처음부터 빈 임시 폴더로 둔다.
+# 테스트가 monkeypatch.undo() 등으로 home 의 설정을 실수로 되돌려도 실제 프로젝트 폴더(state/rebal.db)로
+# 떨어지지 않고 이 빈 폴더를 보게 된다. (F3 작업 중 undo() 로 실제 DB 가 마이그레이션된 사고가 있었다)
+os.environ["REBAL_HOME"] = tempfile.mkdtemp(prefix="rebal-test-default-")
+os.environ["REBAL_LLM_DISABLED"] = "1"
 
 
 @pytest.fixture

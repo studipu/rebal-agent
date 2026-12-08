@@ -158,6 +158,15 @@ def issue_token(service_key: str, owner_email: str | None, name: str) -> str:
     책임자(owner)는 반드시 있어야 한다. 에이전트가 한 일을 "누가 시켰는지" 알아야
     그 사람이 자기가 시킨 초안을 결재하지 못하게(4-eyes) 막을 수 있기 때문이다.
     """
+    return issue_token_with_id(service_key, owner_email, name)[1]
+
+
+def issue_token_with_id(service_key: str, owner_email: str | None, name: str) -> tuple[int, str]:
+    """issue_token 과 같고, 토큰 번호도 함께 돌려준다 (API 가 발급 결과를 보여 줄 때). (번호, 원문)"""
+    if service_key not in SYSTEM_ACCOUNTS:
+        raise AccountError(f"서비스 계정은 {', '.join(SYSTEM_ACCOUNTS)} 중 하나")
+    if not name or not name.strip():
+        raise AccountError("토큰 이름을 적으세요")
     if not owner_email:
         raise AccountError("토큰에는 책임자(--owner, 사람 계정 이메일)가 꼭 있어야 합니다")
     svc = service_account(service_key)
@@ -165,8 +174,8 @@ def issue_token(service_key: str, owner_email: str | None, name: str) -> str:
     if not owner or owner["is_service"] or not owner["active"]:
         raise AccountError(f"책임자는 사용 중인 사람 계정이어야 합니다: {owner_email}")
     raw = TOKEN_PREFIX + secrets.token_urlsafe(32)
-    repo.create_token(svc["id"], owner["id"], name, _sha(raw))
-    return raw
+    token_id = repo.create_token(svc["id"], owner["id"], name.strip(), _sha(raw))
+    return token_id, raw
 
 
 def token_principal(raw: str | None) -> Principal | None:

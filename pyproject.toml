@@ -39,7 +39,6 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 130
 target-version = "py312"
-extend-exclude = ["scripts/schedule"]
 
 [tool.ruff.lint]
 # E/F: 기본 오류, I: import 정렬, B: 흔한 버그 패턴, UP: 최신 문법

@@ -82,8 +82,9 @@ def _save_raw(run_id: str, endpoint: str, corp_code: str, response: dict, seq: i
                                      ensure_ascii=False, indent=1), encoding="utf-8")
 
 
-@audited("fetch_disclosures")
-def fetch_disclosures(date: str | None = None, lookback_days: int = 1, client=None) -> dict:
+@audited("fetch_disclosures", action="run:disclosure")
+def fetch_disclosures(date: str | None = None, lookback_days: int = 1, client=None, run_id: str | None = None) -> dict:
+    """run_id: 워커가 실행할 때 API 가 미리 만들어 둔 run (없으면 새로 만든다)."""
     asof = paths.parse_asof(date) if date else today_kst()
     client = client or live_client()
     wl = paths.load_yaml("watchlist.yaml")["companies"]
@@ -97,7 +98,7 @@ def fetch_disclosures(date: str | None = None, lookback_days: int = 1, client=No
         "watchlist_sha256": paths.sha256_file(paths.config_dir() / "watchlist.yaml"),
         "rules_sha256": paths.sha256_file(paths.config_dir() / "disclosure_rules.yaml"),
         "steps": {"fetched": True},
-    })
+    }, run_id=run_id)
     seen = load_seen()
     all_items, missing, per_company = [], [], {}
     for c in wl:
@@ -130,7 +131,7 @@ def _extract_client(run_id: str, endpoint: str, corp_code: str, fallback):
     return fallback, False
 
 
-@audited("analyze_disclosures")
+@audited("analyze_disclosures", action="run:disclosure")
 def analyze_disclosures(run_id: str, client=None, label_fn=None) -> dict:
     meta = runs.read_meta(run_id)
     if meta.get("kind") != "disclosure":
@@ -187,7 +188,7 @@ def analyze_disclosures(run_id: str, client=None, label_fn=None) -> dict:
             "important": important, "next": "draft_briefing(run_id)"}
 
 
-@audited("draft_briefing")
+@audited("draft_briefing", action="run:disclosure")
 def draft_briefing(run_id: str, llm_fn=None) -> dict:
     meta = runs.read_meta(run_id)
     if "analyzed" not in meta.get("steps", {}):
@@ -210,6 +211,7 @@ def draft_briefing(run_id: str, llm_fn=None) -> dict:
     title, body = briefing.compose(meta["asof"], analysis, whys, run_id)
     d = runs.run_dir(run_id)
     (d / "briefing.md").write_text(body, encoding="utf-8")
+    runs.register_artifact(run_id, "briefing.md")
     sources = [m["source"] for m in metas.values()]
     dmeta = {"items": metas, "n_llm": sources.count("llm"), "n_template": sources.count("template_fallback"),
              "rejections": sum(m["rejections"] for m in metas.values())}

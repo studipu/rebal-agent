@@ -361,7 +361,7 @@ data/dart/corp_codes.csv         고유번호 캐시
 
 ## 10. 매일 실행
 
-`scripts/schedule/com.rebal.brief.plist.example` (macOS launchd)
+(F3 이후) 작업 워커 안의 예약 — `rebal/jobs/schedule.py`. 예전 launchd 예시는 삭제됨
 
 - 평일 07:30에 `uv run python -m rebal.cli brief` 실행
 - 새 공시가 0건이면 브리핑을 만들지 않고 끝난다

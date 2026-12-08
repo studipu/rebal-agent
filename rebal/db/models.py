@@ -6,14 +6,14 @@
 
 F1: run·단계·승인·승인 이력·실행 기록·공시 확인 목록.
 F2: 사용자·로그인 세션·API 토큰, 결재·실행 기록에 "누가"(사용자 ID).
-작업 큐(F3), 산출 파일 목록(F3)은 해당 단계에서 추가한다.
+F3: 작업 큐(jobs), 산출 파일 목록(artifacts), run 상태(runs.status), 단계 상태·시각·오류(run_steps).
 """
 
 from __future__ import annotations
 
 from datetime import date, datetime
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Integer, MetaData, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Index, Integer, MetaData, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -89,6 +89,10 @@ class Run(Base):
     # 이 run 을 만든 주체 (F2). 한도 위반으로 막힌 run 은 결재 기록이 없으니, 작성자는 여기서 알 수 있다.
     # F1 때 만든 run 은 누가 만들었는지 모르므로 비어 있을 수 있다 (nullable)
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    # F3: 지금 상태 하나 (queued / running / refused / failed / done / pending_review / approved / rejected /
+    # invalidated / exported / incomplete). 작업·결재·단계 기록에서 계산해 저장해 둔다 (repo.sync_run_status).
+    # 목록을 상태로 거르고 커서로 넘길 때 DB 가 바로 쓸 수 있게 열로 둔다.
+    status: Mapped[str] = mapped_column(String(24), index=True, default="incomplete", server_default="incomplete")
 
     steps: Mapped[list[RunStep]] = relationship(back_populates="run", order_by="RunStep.seq",
                                                 cascade="all, delete-orphan")
@@ -106,8 +110,14 @@ class RunStep(Base):
     run_id: Mapped[str] = mapped_column(ForeignKey("runs.run_id", ondelete="CASCADE"), index=True)
     step: Mapped[str] = mapped_column(String(32))
     seq: Mapped[int] = mapped_column(Integer)  # 처음 기록된 순서
-    value: Mapped[object] = mapped_column(Json)
+    value: Mapped[object] = mapped_column(Json)  # 단계 결과 (API 에서는 result 로 보인다)
     updated_at: Mapped[datetime] = mapped_column(DateTime)
+    # F3: 단계 진행 상태. pending(아직) / running(실행 중) / done(끝남) / refused(규칙상 멈춤) / failed(오류)
+    # / skipped(앞 단계에서 멈춰 실행하지 않음). 워커가 시작·끝 시각과 함께 기록한다.
+    status: Mapped[str] = mapped_column(String(16), default="done", server_default="done")
+    started_at: Mapped[datetime | None] = mapped_column(DateTime)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime)
+    error: Mapped[str | None] = mapped_column(Text)  # 멈춘·실패한 이유 (사람이 읽는 문장)
 
     run: Mapped[Run] = relationship(back_populates="steps")
 
@@ -174,3 +184,57 @@ class DisclosureSeen(Base):
 
     rcept_no: Mapped[str] = mapped_column(String(20), primary_key=True)
     run_id: Mapped[str | None] = mapped_column(String(64))  # 어느 브리핑에 올렸나 (반려되면 다시 수집)
+
+
+class Job(Base):
+    """작업 큐 (F3). "이 run 을 처음부터 끝까지 실행해 달라"는 요청 한 건.
+
+    API 는 요청을 여기에 넣고 바로 응답한다(201). 워커가 하나씩 가져가(status queued → running) 단계를 실행한다.
+    - 여러 워커가 같은 작업을 집지 않게: PostgreSQL 은 SELECT … FOR UPDATE SKIP LOCKED,
+      SQLite 는 "status 가 queued 일 때만 바꾸기" 조건부 UPDATE (rebal.jobs.queue.claim).
+    - run_after: 이 시각 이후에만 가져간다 (외부 호출 오류 뒤 다시 시도할 때 기다리는 시간).
+    - locked_at: 워커가 살아 있다는 표시. 너무 오래 그대로면 워커가 죽은 것으로 보고 되살린다.
+    - (요청자, Idempotency-Key) 가 같으면 같은 요청으로 본다 → 두 번 눌러도 run 이 하나만 생긴다.
+    """
+
+    __tablename__ = "jobs"
+    __table_args__ = (
+        UniqueConstraint("requested_by_id", "idempotency_key", name="uq_jobs_requested_by_id_idempotency_key"),
+        Index("ix_jobs_status_run_after", "status", "run_after"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.run_id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(32))  # rebalancing / disclosure
+    payload: Mapped[dict] = mapped_column(Json, default=dict)  # 실행에 필요한 입력 (펀드, 기준일 …)
+    status: Mapped[str] = mapped_column(String(16))  # queued / running / done / refused / failed
+    attempts: Mapped[int] = mapped_column(Integer, default=0)  # 지금까지 가져간 횟수
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3)
+    locked_by: Mapped[str | None] = mapped_column(String(128))  # 가져간 워커 이름
+    locked_at: Mapped[datetime | None] = mapped_column(DateTime)
+    run_after: Mapped[datetime] = mapped_column(DateTime)
+    error: Mapped[str | None] = mapped_column(Text)
+    # 누가 요청했나. 워커는 이 사람(또는 토큰의 서비스 계정 + 책임자)으로 단계를 실행한다 → 기록·4-eyes 가 정확
+    requested_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    on_behalf_of_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    idempotency_key: Mapped[str | None] = mapped_column(String(128))
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class Artifact(Base):
+    """run 의 산출 파일 목록 (F3). 파일은 outputs/ 폴더에 그대로 두고, DB 에는 이름·위치·지문(sha256)·크기만.
+
+    내려받기는 여기 등록된 파일만 허용한다 (폴더에 다른 파일이 있어도 못 가져감).
+    """
+
+    __tablename__ = "artifacts"
+    __table_args__ = (UniqueConstraint("run_id", "name", name="uq_artifacts_run_id_name"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.run_id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(128))  # 파일 이름 (order_sheet.xlsx …)
+    path: Mapped[str] = mapped_column(String(512))  # 프로젝트 폴더 기준 상대 경로
+    sha256: Mapped[str] = mapped_column(String(64))
+    size: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime)

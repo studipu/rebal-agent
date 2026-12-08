@@ -48,10 +48,16 @@ def new_run_id(asof: date, subject: str) -> str:
     return f"{prefix}{max(seqs) + 1:02d}"
 
 
-def create(asof: date, subject: str, kind: str, meta: dict) -> tuple[str, Path]:
-    """새 run 을 DB 에 기록하고 산출 파일을 둘 폴더를 만든다. 지금 요청한 주체를 작성자로 남긴다 (F2)."""
+def create(asof: date, subject: str, kind: str, meta: dict, run_id: str | None = None) -> tuple[str, Path]:
+    """새 run 을 DB 에 기록하고 산출 파일을 둘 폴더를 만든다. 지금 요청한 주체를 작성자로 남긴다 (F2).
+
+    run_id 를 주면(F3) 새로 만들지 않고, API 가 실행 요청 때 미리 만들어 둔(예약한) run 에 내용을 채운다.
+    API 는 요청 즉시 run_id 를 돌려줘야 하는데, 실제 계산은 나중에 워커가 하기 때문이다.
+    """
     from ..auth.principal import current
 
+    if run_id is not None:
+        return _fill_reserved(run_id, asof, subject, kind, meta)
     run_id = new_run_id(asof, subject)
     d = run_dir(run_id)
     d.mkdir(parents=True, exist_ok=False)
@@ -61,6 +67,38 @@ def create(asof: date, subject: str, kind: str, meta: dict) -> tuple[str, Path]:
     repo.create_run(run_id, kind, asof, subject, datetime.now().replace(microsecond=0), paths.code_version(),
                     meta, steps, created_by_id=p.user_id if p else None)
     return run_id, d
+
+
+def _fill_reserved(run_id: str, asof: date, subject: str, kind: str, meta: dict) -> tuple[str, Path]:
+    """예약된 run 에 업무 내용을 채운다. 엉뚱한 run 을 덮어쓰지 않게 종류·기준일·대상을 확인하고,
+    이미 결재 대상이 된 run(초안이 만들어진 run)은 건드리지 않는다."""
+    cur = repo.get_run(run_id)
+    if cur is None:
+        raise FileNotFoundError(f"run 없음: {run_id}")
+    if cur["kind"] != kind or not run_id.startswith(f"{paths.ymd(asof)}_{subject}_"):
+        raise ValueError(f"{run_id} 는 {kind} {subject} {asof} 의 run 이 아님")
+    if repo.get_approval(run_id) is not None:
+        raise ValueError(f"{run_id} 는 이미 초안이 만들어진 run 이라 다시 채울 수 없음")
+    meta = dict(meta)
+    steps = meta.pop("steps", {})
+    d = run_dir(run_id)
+    d.mkdir(parents=True, exist_ok=True)
+    repo.fill_run(run_id, meta, steps)
+    return run_id, d
+
+
+def register_artifact(run_id: str, name: str) -> dict:
+    """run 폴더의 산출 파일을 목록(artifacts)에 올린다. 업무 함수가 내려받을 파일을 쓴 직후에 부른다.
+
+    API 내려받기는 여기 등록된 파일만 준다. 등록할 때의 지문(sha256)도 함께 남겨,
+    내려받을 때 파일이 그 사이 바뀌었는지 확인할 수 있게 한다.
+    """
+    p = run_dir(run_id) / name
+    try:
+        rel = str(p.relative_to(paths.root()))
+    except ValueError:
+        rel = str(p)
+    return repo.register_artifact(run_id, name, rel, paths.sha256_file(p), p.stat().st_size)
 
 
 def file_hashes(files: dict[str, Path]) -> dict:
