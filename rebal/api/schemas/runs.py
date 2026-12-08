@@ -29,7 +29,8 @@ class RunRequest(BaseModel):
     kind: Literal["rebalancing", "disclosure"]
     fund_id: str | None = Field(None, examples=["FUND-B"])
     asof: date | None = Field(None, validation_alias=AliasChoices("asof", "date"),
-                              description="공시 브리핑 기준일 (기본: 오늘, 한국 시각). 'date' 로 보내도 된다")
+                              description="기준일. 공시 브리핑: 기본 오늘(한국 시각), 리밸런싱: 기본 시연 데이터 기준일. "
+                                          "'date' 로 보내도 된다")
     lookback_days: int | None = Field(None, ge=1, le=31)
 
 

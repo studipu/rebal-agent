@@ -24,6 +24,7 @@ class Principal:
     is_service: bool = False
     on_behalf_of_id: int | None = None  # 서비스 계정에 일을 시킨 사람 (API 토큰의 책임자)
     on_behalf_of_name: str | None = None
+    token_id: int | None = None  # API 토큰으로 들어왔으면 그 토큰 번호 (F4: 폐기되면 큐에 남은 작업도 멈춤)
 
     @property
     def actor_kind(self) -> str:

@@ -52,7 +52,7 @@ def job_dict(j: Job) -> dict:
     return {"id": j.id, "run_id": j.run_id, "kind": j.kind, "payload": j.payload, "status": j.status,
             "attempts": j.attempts, "max_attempts": j.max_attempts, "locked_by": j.locked_by,
             "locked_at": _iso(j.locked_at), "run_after": _iso(j.run_after), "error": j.error,
-            "requested_by_id": j.requested_by_id, "on_behalf_of_id": j.on_behalf_of_id,
+            "requested_by_id": j.requested_by_id, "on_behalf_of_id": j.on_behalf_of_id, "token_id": j.token_id,
             "idempotency_key": j.idempotency_key, "created_at": _iso(j.created_at), "finished_at": _iso(j.finished_at)}
 
 
@@ -73,7 +73,8 @@ def latest_for_run(run_id: str) -> dict | None:
 
 def enqueue_run(*, kind: str, asof, subject: str, meta: dict, steps: list[str], payload: dict,
                 requested_by_id: int | None, on_behalf_of_id: int | None, idempotency_key: str | None,
-                at: datetime | None = None, code_version: str = "") -> tuple[dict, bool]:
+                at: datetime | None = None, code_version: str = "", token_id: int | None = None
+                ) -> tuple[dict, bool]:
     """run 자리를 예약하고(run_id 를 정하고 단계를 '아직'으로 만들어 둠) 작업을 큐에 넣는다. 한 트랜잭션.
 
     돌려주는 값: (작업, 새로 만들었나). 같은 사람·같은 키의 요청이 이미 있으면 그 작업과 False.
@@ -94,7 +95,8 @@ def enqueue_run(*, kind: str, asof, subject: str, meta: dict, steps: list[str], 
                 s.flush()  # run 을 먼저 넣어야 작업의 외래키(run_id)가 맞는다
                 j = Job(run_id=run_id, kind=kind, payload=payload, status="queued", attempts=0,
                         max_attempts=MAX_ATTEMPTS, run_after=t, requested_by_id=requested_by_id,
-                        on_behalf_of_id=on_behalf_of_id, idempotency_key=idempotency_key, created_at=t)
+                        on_behalf_of_id=on_behalf_of_id, token_id=token_id, idempotency_key=idempotency_key,
+                        created_at=t)
                 s.add(j)
                 s.flush()
                 out = job_dict(j)
@@ -136,6 +138,30 @@ def claim(worker_id: str, at: datetime | None = None) -> dict | None:
                 repo.sync_run_status(s, j.run_id)
                 return job_dict(j)
         return None
+
+
+def claim_job(job_id: int, worker_id: str, at: datetime | None = None) -> dict | None:
+    """정해진 작업 하나만 가져간다 (CLI 가 자기가 넣은 작업을 그 자리에서 처리할 때 — 다른 작업은 건드리지 않음).
+
+    아직 queued 이고 차례(run_after)가 됐을 때만. 다른 워커가 먼저 가져갔거나 기다리는 중이면 None.
+    """
+    t = to_db(at)
+    with session_scope() as s:
+        res = s.execute(update(Job).where(Job.id == job_id, Job.status == "queued", Job.run_after <= t)
+                        .values(status="running", locked_by=worker_id, locked_at=t, attempts=Job.attempts + 1)
+                        .execution_options(synchronize_session=False))
+        if res.rowcount != 1:
+            return None
+        j = s.get(Job, job_id)
+        s.refresh(j)
+        repo.sync_run_status(s, j.run_id)
+        return job_dict(j)
+
+
+def get_job(job_id: int) -> dict | None:
+    with session_scope() as s:
+        j = s.get(Job, job_id)
+        return job_dict(j) if j else None
 
 
 def heartbeat(job_id: int, worker_id: str, at: datetime | None = None) -> bool:

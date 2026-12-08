@@ -217,6 +217,8 @@ class Job(Base):
     # 누가 요청했나. 워커는 이 사람(또는 토큰의 서비스 계정 + 책임자)으로 단계를 실행한다 → 기록·4-eyes 가 정확
     requested_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     on_behalf_of_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    # 토큰으로 들어온 요청이면 그 토큰 (F4). 실행할 때 토큰이 폐기됐으면 워커가 실행하지 않는다 (refused)
+    token_id: Mapped[int | None] = mapped_column(ForeignKey("api_tokens.id"))
     idempotency_key: Mapped[str | None] = mapped_column(String(128))
     created_at: Mapped[datetime] = mapped_column(DateTime)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime)

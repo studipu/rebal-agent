@@ -42,6 +42,7 @@
 | 19 | F1: DB 기반 (SQLAlchemy·Alembic·PostgreSQL) | PR `f1-db` |
 | 20 | F2: 인증·권한 (로그인, 역할, 4-eyes) — 첫 팀 작업 | PR `f2-auth` (`18fe39b`) |
 | 21 | F3: API v1 + 작업 워커 (QA 합류) | PR `f3-api-jobs` (`7b5aadf`) |
+| 22 | F4: MCP → API 클라이언트 | PR `f4-mcp-client` (`3367256`) |
 
 **주의: 1~10단계의 파일 경로는 11단계 이전 기준이다.** 11단계에서 폴더를 나눴으므로 지금 코드에서는 아래 위치에 있다.
 
@@ -570,6 +571,56 @@ uv run pytest -q
 - 실제 `state/rebal.db` 수정 시각이 사고 때(02:46) 그대로 — 이후 개발 실행은 실제 DB 를 쓰지 않음
 - 화면: 홍택이 새 샌드박스 서버에서 대기 → 실행 중 → 결재 대기, 차단, 진행 중 문서 자동 갱신, 390px 를 캡처로 확인
 - 에이전트 토큰의 내보내기는 F2 정책대로 허용(승인 전 409, 승인 후 200) — 원태가 리드의 잘못된 기대(403)를 정책 기준으로 바로잡음
+
+### 22. F4: MCP → API 클라이언트
+
+**왜**: F2 에서 "서비스 계정은 결재할 수 없다"를 서버 규칙으로 만들었지만, MCP 서버는 여전히 같은 컴퓨터에서 업무 함수와 DB 를 직접 불렀다. 에이전트가 스크립트를 새로 쓰면 그 규칙을 지나지 않을 수 있었고, 토큰이 없으면 "누가 시켰는지" 없는 기본 계정으로 돌았다. 에이전트를 **사람과 같은 문(API)으로, 더 적은 권한으로** 들인다. 설계: `docs/fullstack_design.md` 7장. 개념: `docs/fullstack_learning.md` F4.
+
+**팀**: 석윤(MCP 클라이언트·0004·CLI), 홍택("내 에이전트 토큰" 화면), 원태(MCP 시나리오 S70~S79), 경훈(리뷰), 리드(범위·결정, 통합·검증, 문서·스킬, 커밋·PR).
+
+**리드가 정한 것**
+- MCP 는 `httpx` 로 `/api/v1` 만 부르는 클라이언트. `rebal.*` 를 import 하지 않는다 (테스트로 고정).
+- 도구 이름·인자는 그대로 (스킬 절차서 유지). `compute_rebalance`·`fetch_disclosures` 는 실행 요청 + 끝날 때까지 대기, 나머지 단계 도구는 **서버가 이미 실행한 단계 결과를 읽기만** — 에이전트가 순서를 바꾸거나 건너뛸 수 없다.
+- 토큰 없는 기본 에이전트 모드 제거 (F2 리뷰 지적 A 의 근본 해결). 사용자가 명령줄 없이 토큰을 만들 수 있도록 웹 화면에 "내 에이전트 토큰".
+- F3 에서 미룬 "폐기한 토큰으로 넣은 job 이 실행됨"을 해결 (`jobs.token_id`, 마이그레이션 0004).
+- CLI 실행도 같은 대기열·pipeline 으로 (`--email` 로 사람 로그인, 없으면 script 계정).
+
+**한 일**
+- `rebal_mcp/client.py`(신규) `ApiClient`, `rebal_mcp/server.py` 재작성. 오류는 `{error, status, type, message}`, 대기 초과는 `Timeout`(+`run_status`), 서버 꺼짐 `ConnectionError`, 토큰 없음 `NoToken`.
+- 마이그레이션 0004: `jobs.token_id` (api_tokens FK). Principal 에 `token_id`, 워커가 실행 시점·단계마다 폐기 확인 → refused.
+- `rebal/jobs/inline.py`: CLI 가 `request_run` 후 `claim_job` 으로 **자기 job 하나만** 처리 (웹 워커가 먼저 잡으면 기다림, 남의 job 은 안 건드림).
+- API 보강(스키마 변경 없음): `GET /funds` 의 `fund_id`·`asof`, `POST /runs` 리밸런싱 `asof`.
+- `scripts/mcp_smoke.py` 삭제 → `tests/test_mcp.py` 의 실제 stdio 하위 프로세스 테스트 (REBAL_ 변수를 지운 환경에 스크래치 REBAL_HOME 만 넘기는지 확인 — F2 사고 원인 점검).
+- 화면: "내 에이전트 토큰" (원문은 한 번만, DOM·변수에서 지움, 저장 안 함, 폐기는 화면 안 두 단계 확인), 열람자·관리자의 빈 결재함에 실행 버튼 대신 안내, 로그아웃 시 앞 사람 알림이 남던 문제(F2 때부터) 수정.
+- 스킬 2개(`.claude/skills/*`): 서버가 순서를 정한다는 설명, 결재는 웹 화면 안내, `NoToken`·`ConnectionError` 때 멈추고 안내.
+- README: 토큰 발급 방법, CLI `--email`.
+
+**문제와 해결**
+- 홍택이 승인자 화면을 찍으려고 시험 폴더에 계정을 만들려다 **hook 에 막힘** (계정 관리는 사람만). 우회하지 않고 캡처를 생략 — 승인자는 작성자와 같은 실행 권한 경로이고, 서버 쪽은 원태 시나리오가 확인.
+- 원태가 계약 기준으로 먼저 쓴 시나리오가 석윤 코드가 들어오자 실제 이름에 맞춰 통과. S64(폐기 토큰) 의 strict xfail 이 석윤 수정이 들어오는 순간 "예상과 달리 통과"로 알려 줘 해제.
+- 공용 PostgreSQL 충돌을 피하려고 사람마다 전용 DB(`rebal_seokyoon`, `rebal_wontae`) 사용 — F3 교훈 적용.
+
+**리뷰 (경훈)**: 치명·높음 없음, "PR 가능". MCP 우회 경로 없음, 토큰 폐기 확인이 모든 토큰 경로에서 채워짐, F4 완료 기준(에이전트 승인 시도 → 403 + 기록)을 S70 이 실제 MCP 클라이언트로 검사함을 확인.
+
+| 지적 | 심각도 | 결과 |
+|---|---|---|
+| `REBAL_API_URL` 을 아무 주소로 바꾸면 토큰이 그 서버로 나감 | 낮음 | 기본은 127.0.0.1·localhost 만, 그 밖은 https + 명시적 허용일 때만 |
+| MCP 가 `.env` 전체(DART·LLM 키 포함)를 자기 환경에 올림 | 낮음 | 토큰·주소 두 값만 읽음 |
+| CLI 가 시간 초과 때 traceback, 웹 워커가 없으면 멈춘 job 을 못 되살림 | 낮음 | 안내 + 종료 코드 1, 기다리는 동안 되살리기 |
+| MCP 가 run_id 를 검사 없이 주소에 넣음 | 낮음 | 형식 검사 + quote |
+| 토큰 폐기를 job 시작 때만 확인 | 참고 | 단계마다 확인 |
+
+후속: MCP 의 `compute_rebalance` 재호출 시 run 이 하나 더 생길 수 있음(지침상 시간 초과 땐 `get_run_status`), 토큰 발급의 Idempotency-Key 는 서버가 무시(두 번 클릭은 화면이 막음), 같은 OS 사용자 에이전트의 DB 직접 접근(F6).
+
+**사람이 할 일 (merge 후)**: 실제 DB 를 0004 로 올리기 — 이 브랜치의 웹·CLI·MCP 를 처음 실행하면 자동으로 올라간다 (칸 하나 추가, 기존 기록 그대로). 웹에서 토큰 발급 → `.env` 의 `REBAL_AGENT_TOKEN` → Claude Code 다시 열고 브리핑 시연 (test_plan M20~M25).
+
+**확인** (리드가 혼자, 리뷰 수정 반영 후):
+- `uvx ruff check .` 통과, `node --check rebal/web/static/app.js` 통과
+- `uv run pytest -q` → SQLite **430 passed, 1 skipped** (PG 전용 동시 워커 시험), PostgreSQL **431 passed**
+- 빈 DB `alembic upgrade head` → `alembic check` 누락 없음, 0004 되돌리기 → 다시 올리기 정상
+- `tests/scenarios/test_scn_mcp.py` 의 "석윤 완료 전이면 건너뜀" 줄 제거 → 이제 MCP 가 깨지면 건너뛰지 않고 실패한다 (10 passed)
+- 실제 `state/rebal.db` 수정 시각 02:46 그대로 (이 브랜치로는 실제 폴더에서 아무것도 실행하지 않음)
+- 화면: 홍택이 샌드박스에서 작성자·관리자·열람자로 토큰 화면, 390px, 원문이 DOM·저장소·콘솔에 남지 않음을 확인 (승인자 캡처는 hook 때문에 생략)
 
 ### 남은 확인 / 다음 할 일
 - [x] DART 실데이터 확인 (14단계). 남은 것: 유상증자·전환사채 **구조화 API 실제 응답**은 이번 기간에 해당 공시가 없어 아직 못 봄 (콤마·'-' 형식).

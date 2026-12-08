@@ -457,3 +457,54 @@ def test_backfill_skips_files_changed_after_approval_pin(q, monkeypatch):
     names = {a["name"] for a in repo.list_artifacts(rid)}
     assert "order_sheet.xlsx" not in names and "order_email.eml" in names
     assert {"run_id": rid, "file": "order_sheet.xlsx", "reason": "결재 때 해시와 다름"} in out["skipped"]
+
+
+# ---------------- F4: 폐기한 토큰으로 넣어 둔 작업 ----------------
+
+def test_job_from_revoked_token_is_refused(q):
+    """토큰으로 넣은 작업에는 토큰 번호가 남고(jobs.token_id), 실행 전에 토큰이 폐기됐으면 워커가 거절한다."""
+    from rebal.auth import accounts
+
+    raw = accounts.issue_token("agent", "prep@test.local", "곧 폐기")
+    p = accounts.token_principal(raw)
+    assert p.token_id is not None and p.on_behalf_of_id == q["preparer"].user_id
+    body, _ = request_run(p, "rebalancing", {"fund_id": "FUND-B"}, at=T0)
+    assert _job(body["run_id"])["token_id"] == p.token_id
+
+    accounts.revoke_token(p.token_id)
+    r = worker.run_once("w", now=T0)
+    assert r["run_id"] == body["run_id"] and r["status"] == "refused" and "토큰 폐기" in r["error"]
+    assert repo.run_status(body["run_id"]) == "refused"
+    assert {s["status"] for s in repo.list_steps(body["run_id"])} == {"skipped"}
+
+
+def test_human_request_has_no_token_id(q):
+    body, _ = request_run(q["preparer"], "rebalancing", {"fund_id": "FUND-B"}, at=T0)
+    assert _job(body["run_id"])["token_id"] is None
+    assert worker.run_once("w", now=T0)["status"] == "done"
+
+
+def test_token_revoked_mid_run_stops_at_next_step(q, monkeypatch):
+    """단계 도중 토큰이 폐기되면 다음 단계에서 멈춘다 (끝난 단계 결과는 그대로, 초안은 만들지 않음)."""
+    from rebal.auth import accounts
+    from rebal.core import approval
+    from rebal.rebalancing import service
+
+    raw = accounts.issue_token("agent", "prep@test.local", "도중 폐기")
+    p = accounts.token_principal(raw)
+    body, _ = request_run(p, "rebalancing", {"fund_id": "FUND-B"}, at=T0)
+    real = service.check_compliance
+
+    def then_revoke(run_id, **kw):
+        out = real(run_id, **kw)
+        accounts.revoke_token(p.token_id)
+        return out
+
+    monkeypatch.setattr(service, "check_compliance", then_revoke)
+    r = worker.run_once("w", now=T0)
+    assert r["status"] == "refused" and "토큰 폐기" in r["error"]
+    steps = {s["step"]: s for s in repo.list_steps(body["run_id"])}
+    assert steps["computed"]["status"] == "done" and steps["compliance"]["status"] == "done"
+    assert steps["validation"]["status"] == "refused" and "토큰 폐기" in steps["validation"]["error"]
+    assert steps["order_sheet"]["status"] == "skipped" and steps["email_draft"]["status"] == "skipped"
+    assert approval.read(body["run_id"]) is None and repo.run_status(body["run_id"]) == "refused"
