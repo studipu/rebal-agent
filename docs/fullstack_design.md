@@ -193,6 +193,8 @@ worker: jobs 에서 하나 가져옴 (SELECT … FOR UPDATE SKIP LOCKED)
 ## 7. MCP 서버 → API 클라이언트
 
 - 도구 이름과 순서는 그대로, 내부만 `httpx`로 API를 호출하도록 바꾼다. 토큰은 `.env`의 `REBAL_AGENT_TOKEN`.
+- `.env` 에서는 `REBAL_AGENT_TOKEN`·`REBAL_API_URL`·`REBAL_API_URL_ALLOW_REMOTE` 세 값만 읽는다 (DART·LLM 키 등 다른 비밀은 MCP 프로세스에 올리지 않음). 접속 주소는 기본으로 127.0.0.1·localhost 만 허용하고, 그 밖의 주소는 https + `REBAL_API_URL_ALLOW_REMOTE=1` 일 때만 쓴다 — 토큰이 다른 서버로 나가지 않게 (F4 리뷰).
+- 단계 순서는 서버가 정한다: `compute_rebalance`·`fetch_disclosures` 가 실행을 요청하고 끝날 때까지 기다리며, 나머지 단계 도구는 서버가 기록한 결과를 읽기만 한다. 토큰이 없으면 도구는 `NoToken` 안내를 돌려준다 (토큰 없는 기본 계정 모드는 없음).
 - 승인 도구는 여전히 없고, 있어도 서버가 거절한다 (테스트로 보여 줌).
 - 에이전트 요청은 `actor_kind=agent`, `on_behalf_of=<토큰 책임자>`로 기록된다.
 

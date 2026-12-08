@@ -4,7 +4,8 @@
     uv run python -m rebal.cli run all
     uv run python -m rebal.cli portfolio all
 
-에이전트 시연에서는 MCP 도구를 하나씩 부르지만, 같은 service 함수를 쓰므로 결과는 같다.
+F4: 실행은 웹·에이전트와 같은 길이다 — 실행을 요청(jobs.service.request_run)하고, 그 작업 하나를
+같은 pipeline 으로 그 자리에서 처리한다 (rebal.jobs.inline). 단계를 이 파일에서 직접 부르지 않는다.
 """
 
 from __future__ import annotations
@@ -13,30 +14,54 @@ import argparse
 import json
 import sys
 
+from ..auth import policy
+from ..core import runs
+from ..jobs import inline
 from . import service
 
 
+def _result(r: dict, step: str) -> dict:
+    s = r["steps"].get(step) or {}
+    return s.get("result") if isinstance(s.get("result"), dict) else {}
+
+
 def run(fund_id: str) -> int:
-    r = service.compute_rebalance(fund_id)
-    run_id = r["run_id"]
-    print(f"\n[{fund_id}] run_id={run_id}  주문 {r['n_orders']}건 "
-          f"(매도 {r['total_sell_krw']:,}원 / 매수 {r['total_buy_krw']:,}원)  축소={r['scaled']}")
-    for n in r["notes"]:
-        print(f"  메모: {n}")
-    c = service.check_compliance(run_id)
-    print(f"  한도 점검: {'통과' if c['passed'] else '위반 ' + str(c['blocked_by'])}"
-          + (f"  경고 {c['warnings']}" if c["warnings"] else ""))
-    v = service.validate_orders(run_id)
-    print(f"  검증: {'통과' if v['passed'] else '실패 ' + str(v['failed'])}  "
-          f"이탈 종목 {v['metrics']['M1_off_target_before']} → {v['metrics']['M1_off_target_after']}")
-    s = service.write_order_sheet(run_id)
-    if s.get("refused"):
-        print(f"  주문지: 만들지 않음 — {s['reason'][:200]}")
+    try:
+        r = inline.run_and_wait("rebalancing", {"fund_id": fund_id})
+    except (policy.PermissionDenied, ValueError) as e:
+        print(f"\n[{fund_id}] 실행할 수 없음: {e}")
         return 1
-    print(f"  주문지: {s['path']}")
-    e = service.draft_order_email(run_id)
-    print(f"  메일 초안: {e['preview']}  (문장 출처: {e['source']}, 반려 {e['rejections']}회)")
-    print(f"  상태: {e['status']} → {e['next']}")
+    except inline.WaitTimeout as e:
+        print(f"\n[{fund_id}] {e}")
+        return 1
+    run_id = r["run_id"]
+    c = _result(r, "computed")
+    if c:
+        print(f"\n[{fund_id}] run_id={run_id}  주문 {c['n_orders']}건 "
+              f"(매도 {c['total_sell_krw']:,}원 / 매수 {c['total_buy_krw']:,}원)  축소={c['scaled']}")
+        for n in c.get("notes") or []:
+            print(f"  메모: {n}")
+    else:
+        print(f"\n[{fund_id}] run_id={run_id}")
+    comp = _result(r, "compliance")
+    if comp:
+        print(f"  한도 점검: {'통과' if comp.get('passed') else '위반 ' + str(comp.get('blocked_by'))}"
+              + (f"  경고 {comp['warnings']}" if comp.get("warnings") else ""))
+    v = _result(r, "validation")
+    if v:
+        m = v.get("metrics") or {}
+        print(f"  검증: {'통과' if v.get('passed') else '실패 ' + str(v.get('failed'))}  "
+              f"이탈 종목 {m.get('M1_off_target_before')} → {m.get('M1_off_target_after')}")
+    reason = inline.stop_reason(r)
+    if reason:
+        print(f"  중단 ({r['status']}): {reason[:300]}")
+        return 1
+    d = runs.run_dir(run_id)
+    print(f"  주문지: {d / 'order_sheet.xlsx'}")
+    e = _result(r, "email_draft")
+    print(f"  메일 초안: {d / 'order_email.md'}  (문장 출처: {e.get('source')}, 반려 {e.get('rejections')}회)")
+    print(f"  상태: {r['status']} → 승인자가 웹 화면에서 결재하거나 터미널에서: "
+          f"uv run python -m rebal.approval approve {run_id} --email <승인자 이메일>")
     return 0
 
 

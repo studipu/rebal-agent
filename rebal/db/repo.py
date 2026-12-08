@@ -505,6 +505,12 @@ def use_token(token_hash: str) -> dict | None:
         return _token_dict(t)
 
 
+def get_token(token_id: int) -> dict | None:
+    with session_scope() as s:
+        t = s.get(ApiToken, token_id)
+        return _token_dict(t) if t else None
+
+
 def list_tokens() -> list[dict]:
     with session_scope() as s:
         return [_token_dict(t) for t in s.scalars(select(ApiToken).order_by(ApiToken.id))]

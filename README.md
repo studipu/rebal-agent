@@ -113,7 +113,9 @@ uv run python -m rebal.approval approve <run_id> --email seungin@demo.local --co
 ```
 
 계정 관리(사람·관리자만): `uv run python -m rebal.auth users | create-user | set-password | deactivate-user | create-token --owner <이메일> | tokens | revoke-token`.
-에이전트에게는 책임자(owner)가 있는 토큰을 `.env` 의 `REBAL_AGENT_TOKEN` 으로 준다. 토큰이 없으면 시연용 기본 에이전트 계정으로 동작하고, 그 초안에는 "누가 시켰는지 기록 없음" 경고가 붙는다.
+에이전트(MCP)는 웹 API 를 부르는 클라이언트다 (F4). 웹 화면 **"내 에이전트 토큰"**(작성자·승인자)에서 발급한 값을 `.env` 의 `REBAL_AGENT_TOKEN` 에 넣고 Claude Code 를 다시 연다. 웹 서버(`python -m rebal.web`)가 켜져 있어야 하고, 토큰이 없으면 MCP 도구는 안내 오류를 돌려준다. MCP 는 `.env` 에서 토큰·접속 주소 관련 세 값(`REBAL_AGENT_TOKEN`, `REBAL_API_URL`, `REBAL_API_URL_ALLOW_REMOTE`)만 읽고, 접속 주소는 기본으로 이 컴퓨터(127.0.0.1·localhost)만 허용한다 (다른 주소는 https + `REBAL_API_URL_ALLOW_REMOTE=1`). 에이전트가 만든 초안은 토큰을 발급한 사람이 "시킨 사람"으로 기록되어, 그 사람은 결재할 수 없다(다른 승인자가 결재).
+
+터미널 실행도 같은 작업 대기열을 거친다: `uv run python -m rebal.cli --email <내 이메일> run FUND-B` (비밀번호를 묻고 그 사람으로 기록). `--email` 없이 실행하면 "스크립트" 계정으로 기록된다.
 
 ## 테스트가 확인하는 것 (`tests/`, CI 에서 SQLite·PostgreSQL 둘 다)
 

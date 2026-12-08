@@ -8,7 +8,6 @@
 
 import json
 
-import pytest
 from scn_kit import *
 
 
@@ -102,8 +101,8 @@ def test_s63_책임자가_다른_두_토큰이_같은_요청키를_보내면_각
     assert detail(appr2, r1.json()["run_id"])["approval"]["requested_by"]["role"] == "agent"
 
 
-@pytest.mark.xfail(strict=True, reason="F4 후속: job 에 token_id 필요 (폐기한 토큰으로 이미 큐에 넣은 작업이 그대로 실행됨)")
 def test_s64_토큰을_폐기하면_그_토큰으로_이미_넣어둔_작업도_실행되지_않는다(login, clock):
+    """F3 리뷰에서 미룬 문제. F4 에서 작업에 토큰 번호(jobs.token_id)를 남겨 해결 — 실행할 때 폐기됐으면 refused."""
     prep = login("prep@test.local")
     t = issue_my_token(prep, "곧 폐기").json()
     rid = queued_run(bearer_client(t["token"]), "FUND-B")

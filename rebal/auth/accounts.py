@@ -46,10 +46,10 @@ def _now() -> datetime:
     return datetime.now().replace(microsecond=0)
 
 
-def principal_of(user: dict, owner: dict | None = None) -> Principal:
+def principal_of(user: dict, owner: dict | None = None, token_id: int | None = None) -> Principal:
     return Principal(user_id=user["id"], email=user["email"], name=user["name"], role=user["role"],
                      is_service=user["is_service"], on_behalf_of_id=owner["id"] if owner else None,
-                     on_behalf_of_name=owner["name"] if owner else None)
+                     on_behalf_of_name=owner["name"] if owner else None, token_id=token_id)
 
 
 # ---------------- 사용자 ----------------
@@ -190,7 +190,13 @@ def token_principal(raw: str | None) -> Principal | None:
     owner = repo.get_user(t["owner_id"]) if t["owner_id"] else None
     if owner is not None and not owner["active"]:
         return None  # 책임자가 정지되면 그 사람이 시키던 토큰도 멈춘다
-    return principal_of(u, owner)
+    return principal_of(u, owner, token_id=t["id"])
+
+
+def token_revoked(token_id: int) -> bool:
+    """토큰이 폐기됐거나 없어졌나 (워커가 큐에 남은 작업을 실행하기 전에 확인)."""
+    t = repo.get_token(token_id)
+    return t is None or t["revoked_at"] is not None
 
 
 def revoke_token(token_id: int) -> bool:

@@ -109,6 +109,11 @@ const skipLink = document.querySelector(".skip");
 function showLogin(msg = "") {
   ME = null; CSRF = null;
   closeLive();  // 진행 상황 연결도 끊는다 (로그아웃 뒤에 계속 받지 않게)
+  forgetToken();  // 토큰 원문이 화면에 남아 있었다면 지운다
+  // 앞 사람의 알림(토스트)이 다음 사람 화면에 남지 않게 지운다
+  clearTimeout(toastTimer);
+  document.getElementById("toast").classList.remove("show");
+  document.getElementById("toast").textContent = "";
   shell.hidden = true;
   skipLink.hidden = true;
   main.innerHTML = "";  // 로그아웃 뒤 이전 사람의 문서가 화면(DOM)에 남지 않게 비운다
@@ -188,6 +193,11 @@ function renderWhoami() {
     try { await post("/auth/logout"); } catch { /* 이미 세션이 끝났어도 로그인 화면으로 */ }
     showLogin("로그아웃했습니다.");
   });
+  /* F4: "에이전트 토큰" 메뉴. 볼 수 있는 사람(실행 권한 또는 관리자)에게만 보인다. 열람자는 숨김.
+     관리자는 남의 토큰을 관리하므로 메뉴 이름에서 "내"를 뺀다. */
+  const navTok = document.getElementById("nav-tokens");
+  navTok.hidden = !canSeeTokens();
+  navTok.querySelector("a").textContent = canIssueToken() ? "내 에이전트 토큰" : "에이전트 토큰";
 }
 
 // 처음 열 때: 이미 로그인되어 있는지(쿠키) 서버에 묻는다. 401 이면 api() 가 로그인 화면을 띄운다.
@@ -208,12 +218,14 @@ const routes = [
   [/^#\/rebalancing$/, viewRebalancing, "rebalancing"],
   [/^#\/log(?:\/(\d{4}-\d{2}-\d{2}))?$/, viewLog, "log"],
   [/^#\/run\/([0-9A-Z_-]+)$/, viewRun, "inbox"],
+  [/^#\/tokens$/, viewTokens, "tokens"],
 ];
 
 async function route() {
   // 다른 화면으로 옮길 때는 앞 화면의 진행 상황 연결(SSE)을 먼저 닫는다. 안 닫으면 연결이 쌓인다.
   // (작업 자체는 서버에서 계속된다. 화면이 소식을 그만 받을 뿐이다.)
   closeLive();
+  forgetToken();  // 화면을 떠나면 한 번만 보여 준 토큰 원문도 지운다
   const hash = location.hash || "#/";
   for (const [re, view, nav] of routes) {
     const m = hash.match(re);
@@ -298,10 +310,15 @@ async function viewInbox() {
     const others = pending.filter((r) => !mineToDecide(r));
     const active = items.filter((r) => ACTIVE.has(r.status));
     const rest = items.filter((r) => r.status !== "pending_review" && !ACTIVE.has(r.status));
+    /* 빈 결재함의 "만들기" 바로가기는 실행 권한이 있는 업무만 보여 준다 (canRun).
+       하나도 없으면(열람자·관리자) 버튼 대신 안내 한 줄. 실제로 막는 것은 서버다. */
+    const shortcuts = [
+      canRun("disclosure") ? `<a class="btn secondary" href="#/disclosure">오늘 공시 브리핑 만들기</a>` : "",
+      canRun("rebalancing") ? `<a class="btn secondary" href="#/rebalancing">리밸런싱 주문 만들기</a>` : "",
+    ].join("");
     const emptyPending = `<div class="ledger-empty">
           <p>대기 중인 초안이 없습니다.</p>
-          <a class="btn secondary" href="#/disclosure">오늘 공시 브리핑 만들기</a>
-          <a class="btn secondary" href="#/rebalancing">리밸런싱 주문 만들기</a></div>`;
+          ${shortcuts || `<p class="perm-note">${esc(ME?.role_label || "현재")} 역할은 초안을 만들 실행 권한이 없습니다 (열람 전용).</p>`}</div>`;
     main.innerHTML = `
       <h1 class="page-title">${mine.length ? `결재할 문서 ${mine.length}건` : "내가 결재할 문서가 없습니다"}</h1>
       <p class="lede">에이전트나 작성자가 만든 초안입니다. 원문을 확인하고 승인하거나 반려하세요. 승인한 문서만 보관함(outbox)으로 내보낼 수 있습니다.</p>
@@ -1036,6 +1053,184 @@ async function viewRun(runId, stampNow = false) {
       await viewRun(runId);
     } catch (e2) { toast(e2.message); busy(ex, false); }
   });
+}
+
+// ---------------- 에이전트 토큰 (F4) ----------------
+
+/* 에이전트(Claude Code 의 MCP)가 내 이름으로 서버를 부를 때 쓰는 "출입증"(API 토큰)을 만들고 관리하는 화면.
+   - 발급: 업무를 실행할 수 있는 사람(작성자·승인자)만, 자기 이름(책임자)으로. 권한은 서버가 준 permissions 로 판단한다.
+   - 관리자: 모든 토큰을 보고 폐기만 할 수 있다 (발급 버튼 없음).
+   - 열람자: 메뉴 자체가 숨겨진다. 어느 경우든 진짜로 막는 것은 서버다 (403).
+   토큰 원문은 발급 직후 한 번만 보여 준다. 서버에는 원문이 남지 않아 다시 볼 수 없다.
+   원문은 변수·localStorage·콘솔에 두지 않고, 화면의 상자 한 곳에만 넣었다가 화면을 떠나거나 목록을 다시 그리면 지운다. */
+const canIssueToken = () => can("run");
+const canSeeTokens = () => can("run") || can("admin");
+
+// 원문 상자를 비운다 (DOM 에서 지움). 화면 이동·로그아웃·목록 다시 그리기 때 부른다.
+function forgetToken() {
+  const box = document.getElementById("tok-reveal");
+  if (box) box.remove();
+}
+
+function tokenRow(t, confirming) {
+  const revoked = !!t.revoked_at;
+  const status = revoked
+    ? `<span class="state rejected">폐기됨 <span class="muted">${esc(time(t.revoked_at))}</span></span>`
+    : `<span class="state pending_review">사용 중</span>`;
+  // 폐기는 두 단계: [폐기] → 같은 줄에 "정말 폐기할까요? [폐기 확정] [취소]" (브라우저 확인창은 쓰지 않는다)
+  const action = revoked ? "" : confirming
+    ? `<span class="tok-confirm" role="group" aria-label="${esc(t.name)} 폐기 확인">
+         <span>정말 폐기할까요? 이 토큰을 쓰는 에이전트는 바로 멈춥니다.</span>
+         <button class="btn danger small" type="button" data-revoke-yes="${esc(t.id)}">폐기 확정</button>
+         <button class="btn secondary small" type="button" data-revoke-no>취소</button></span>`
+    : `<button class="btn secondary small" type="button" data-revoke="${esc(t.id)}" aria-label="${esc(t.name)} 폐기">폐기</button>`;
+  return `<tr class="${revoked ? "tok-revoked" : ""}">
+      <th scope="row">${esc(t.name)}</th>
+      <td>${esc(t.owner?.name || "-")}</td>
+      <td>${esc(time(t.created_at))}</td>
+      <td>${t.last_used_at ? esc(time(t.last_used_at)) : `<span class="muted">아직 없음</span>`}</td>
+      <td>${status}</td>
+      <td class="tok-action">${action}</td></tr>`;
+}
+
+async function viewTokens() {
+  if (!canSeeTokens()) {
+    main.innerHTML = `<h1 class="page-title">에이전트 토큰</h1>
+      <div class="notice" role="note"><strong>이 화면을 볼 수 없습니다</strong><p>${esc(ME.role_label || ME.role)} 역할은 에이전트 토큰을 다룰 수 없습니다.</p></div>`;
+    return;
+  }
+  const mayIssue = canIssueToken();
+  const admin = can("admin");
+  main.innerHTML = `
+    <h1 class="page-title">${mayIssue ? "내 에이전트 토큰" : "에이전트 토큰"}</h1>
+    <p class="lede">${mayIssue
+      ? "Claude Code(에이전트)가 내 이름으로 초안을 만들 때 쓰는 출입증입니다. 이 토큰으로 만든 초안은 내가 시킨 것으로 기록되어, 그 초안은 내가 결재할 수 없습니다(4-eyes). 쓰지 않는 토큰은 폐기하세요."
+      : "모든 사람의 에이전트 토큰입니다. 관리자는 토큰을 발급할 수 없고, 문제가 있는 토큰을 폐기할 수 있습니다."}</p>
+    ${mayIssue ? `<section class="runner" aria-labelledby="h-issue">
+      <h2 class="section" id="h-issue">새 토큰 발급</h2>
+      <form class="form-row" id="tok-form" novalidate>
+        <div class="field"><label for="tok-name">이름 <span class="muted">(어디에 쓰는지)</span></label>
+          <input type="text" id="tok-name" maxlength="64" placeholder="예: 내 노트북 Claude Code" autocomplete="off" spellcheck="false" required></div>
+        <button class="btn" id="tok-go">발급</button>
+      </form>
+      <p class="err" id="tok-err" role="alert" hidden></p>
+      <div id="tok-slot"></div>
+    </section>` : ""}
+    <section aria-labelledby="h-toks">
+      <h2 class="section" id="h-toks">${admin ? "전체 토큰" : "내 토큰"}</h2>
+      <div id="tok-list"><p class="loading">불러오는 중</p></div>
+    </section>`;
+
+  let items = [];
+  let confirmId = null;  // 폐기 확인 중인 토큰 id (한 번에 하나)
+  const listBox = document.getElementById("tok-list");
+
+  const drawList = () => {
+    forgetToken();  // 목록을 다시 그리면 원문 상자도 지운다
+    listBox.innerHTML = items.length ? `<div class="table-wrap"><table class="tok-table">
+        <thead><tr><th>이름</th><th>책임자</th><th>만든 때</th><th>마지막 사용</th><th>상태</th><th><span class="sr-only">폐기</span></th></tr></thead>
+        <tbody>${items.map((t) => tokenRow(t, t.id === confirmId)).join("")}</tbody></table></div>`
+      : `<div class="ledger-empty"><p>아직 만든 토큰이 없습니다.</p></div>`;
+  };
+  const load = async () => {
+    items = await api("/tokens");
+    // 사용 중인 것을 위로, 그 안에서는 최근 것부터
+    items.sort((a, b) => (!!a.revoked_at - !!b.revoked_at) || String(b.created_at).localeCompare(String(a.created_at)));
+    drawList();
+  };
+
+  // 폐기 버튼들 (목록이 다시 그려져도 동작하도록 상자 하나에서 받는다)
+  listBox.addEventListener("click", async (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.dataset.revoke) {
+      confirmId = Number(b.dataset.revoke);
+      drawList();
+      listBox.querySelector("[data-revoke-no]")?.focus();  // 실수로 확정하지 않게 "취소"에 포커스
+    } else if (b.hasAttribute("data-revoke-no")) {
+      const id = confirmId;
+      confirmId = null;
+      drawList();
+      listBox.querySelector(`[data-revoke="${id}"]`)?.focus();
+    } else if (b.dataset.revokeYes) {
+      busy(b, true);
+      try {
+        await api(`/tokens/${encodeURIComponent(b.dataset.revokeYes)}`, { method: "DELETE" });
+        toast("토큰을 폐기했습니다. 이 토큰을 쓰던 에이전트는 더 이상 서버를 부를 수 없습니다.");
+        confirmId = null;
+        await load();
+        document.getElementById("h-toks").setAttribute("tabindex", "-1");
+        document.getElementById("h-toks").focus();
+      } catch (ex) {
+        toast(`폐기하지 못했습니다: ${ex.message}`);
+        busy(b, false);
+      }
+    }
+  });
+
+  if (mayIssue) {
+    const form = document.getElementById("tok-form");
+    const nameIn = document.getElementById("tok-name");
+    const err = document.getElementById("tok-err");
+    const go = document.getElementById("tok-go");
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      err.hidden = true;
+      const name = nameIn.value.trim();
+      if (!name) { err.textContent = "토큰 이름을 적어 주세요. 나중에 어느 컴퓨터에서 쓰는 토큰인지 알아보기 위한 것입니다."; err.hidden = false; nameIn.focus(); return; }
+      busy(go, true);
+      try {
+        const r = await post("/tokens", { name, service: "agent" }, { "Idempotency-Key": newKey() });
+        nameIn.value = "";
+        confirmId = null;
+        items = [r, ...items.filter((t) => t.id !== r.id)].map((t) => (t === r ? { ...t, token: undefined } : t));
+        drawList();          // 새 토큰을 목록에 보이고 (이때 이전 원문 상자는 지워진다)
+        showOnce(r.token);   // 그다음 이번 원문을 한 번만 보여 준다
+        r.token = null;      // 응답 객체에 남은 원문도 지운다
+      } catch (ex) {
+        err.textContent = ex.message; err.hidden = false;
+      } finally {
+        busy(go, false);
+      }
+    });
+  }
+
+  /* 원문 상자: 값은 이 상자의 글자로만 존재한다. 복사 버튼은 상자에서 글자를 읽어 클립보드에 넣는다. */
+  function showOnce(raw) {
+    const slot = document.getElementById("tok-slot");
+    slot.innerHTML = `<div class="tok-reveal" id="tok-reveal" role="region" aria-labelledby="tok-reveal-h">
+        <h3 id="tok-reveal-h">발급됨 · 지금 한 번만 보입니다</h3>
+        <div class="tok-value-row">
+          <code class="tok-value" id="tok-value" tabindex="0" aria-label="토큰 값"></code>
+          <button class="btn small" type="button" id="tok-copy">복사</button>
+        </div>
+        <p class="tok-help">이 값을 저장소의 <b>.env</b> 파일에 <code>REBAL_AGENT_TOKEN=&lt;값&gt;</code> 으로 넣고 Claude Code 를 다시 여세요. <strong>이 화면을 떠나면 다시 볼 수 없습니다.</strong></p>
+        <p class="tok-copied" id="tok-copied" role="status" aria-live="polite"></p>
+        <button class="btn secondary small" type="button" id="tok-done">저장했어요 (값 지우기)</button>
+      </div>`;
+    document.getElementById("tok-value").textContent = raw;  // innerHTML 이 아니라 글자로만 넣는다
+    document.getElementById("tok-copy").addEventListener("click", async () => {
+      const el = document.getElementById("tok-value");
+      const note = document.getElementById("tok-copied");
+      try {
+        await navigator.clipboard.writeText(el.textContent);
+        note.textContent = "복사했습니다. .env 파일에 붙여 넣으세요.";
+      } catch {
+        // 클립보드를 못 쓰는 브라우저: 글자를 선택해 두어 직접 복사(Ctrl+C / ⌘+C)할 수 있게
+        const range = document.createRange(); range.selectNodeContents(el);
+        const sel = getSelection(); sel.removeAllRanges(); sel.addRange(range);
+        note.textContent = "자동 복사가 안 됩니다. 선택된 값을 직접 복사해 주세요.";
+      }
+    });
+    document.getElementById("tok-done").addEventListener("click", () => {
+      forgetToken();
+      toast("토큰 값을 화면에서 지웠습니다.");
+      document.getElementById("tok-name")?.focus();
+    });
+    document.getElementById("tok-copy").focus();
+  }
+
+  await load();
 }
 
 // ---------------- 실행 기록 ----------------

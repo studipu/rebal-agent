@@ -16,9 +16,12 @@ router = APIRouter(tags=["misc"], responses=PROBLEM_RESPONSES)
 
 
 @router.get("/funds", response_model=FundsOut)
-def funds(a: Auth = Depends(viewer)):
-    """펀드별 현황 (비중 차이 등). 숫자는 업무 함수가 계산한 그대로."""
-    return service_call(a, rebalancing.read_portfolio, "all")
+def funds(a: Auth = Depends(viewer), fund_id: str = "all", asof: str | None = None):
+    """펀드별 현황 (비중 차이 등). 숫자는 업무 함수가 계산한 그대로.
+
+    fund_id: FUND-A 같은 코드 또는 all (기본). asof: YYYY-MM-DD (기본: 시연 기준일). MCP 의 read_portfolio 가 쓴다.
+    """
+    return service_call(a, rebalancing.read_portfolio, fund_id, asof)
 
 
 @router.get("/audit", response_model=AuditOut)

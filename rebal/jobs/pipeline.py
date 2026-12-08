@@ -141,10 +141,14 @@ def principal_for(job: dict) -> Principal:
     owner = repo.get_user(job["on_behalf_of_id"]) if job["on_behalf_of_id"] else None
     if job["on_behalf_of_id"] and (not owner or not owner["active"]):
         raise policy.PermissionDenied("이 작업을 시킨 책임자 계정이 정지되어 실행하지 않습니다.")
-    return accounts.principal_of(u, owner)
+    if job.get("token_id") and accounts.token_revoked(job["token_id"]):
+        raise policy.PermissionDenied(TOKEN_REVOKED)
+    return accounts.principal_of(u, owner, token_id=job.get("token_id"))
 
 
 # ---------------- 실행 ----------------
+
+TOKEN_REVOKED = "토큰 폐기: 이 작업을 넣은 API 토큰이 폐기되어 실행하지 않습니다."
 
 def _skip_rest(run_id: str, names: list[str]) -> None:
     """남은 단계를 '건너뜀'으로 (작업이 이미 끝난 뒤라 잠금 조건 없이)."""
@@ -233,6 +237,11 @@ def execute(job: dict, worker_id: str, clock: Callable[[], datetime]) -> dict:
                     continue  # 되살린 작업: 앞에서 끝낸 단계는 다시 하지 않는다
                 if not queue.heartbeat(jid, worker_id, clock()):
                     return lost  # 그 사이 다른 워커가 가져감
+                if job.get("token_id") and accounts.token_revoked(job["token_id"]):
+                    # 실행 도중 토큰이 폐기됨 → 다음 단계부터 하지 않는다 (이미 끝난 단계 결과는 그대로)
+                    mark(name, "refused", error=TOKEN_REVOKED, started=True, finished=True)
+                    skip_rest(rest)
+                    return done("refused", TOKEN_REVOKED)
                 mark(name, "running", started=True)
                 try:
                     with _Heartbeat(jid, worker_id, clock) as hb:

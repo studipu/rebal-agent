@@ -1,14 +1,24 @@
-"""공시 브리핑 CLI: 수집 → 분석 → 초안을 한 번에 (매일 아침 예약 실행용).
+"""공시 브리핑 CLI: 수집 → 분석 → 초안을 한 번에.
 
     uv run python -m rebal.cli brief                    # 오늘, 어제부터
     uv run python -m rebal.cli brief --date 2026-12-07 --lookback 3
+
+F4: 웹·에이전트와 같은 길이다 — 실행을 요청하고 그 작업 하나를 같은 pipeline 으로 그 자리에서 처리한다
+(rebal.jobs.inline). 평일 아침 예약 브리핑은 워커 안의 예약(rebal.jobs.schedule)이 만든다.
 """
 
 from __future__ import annotations
 
 import argparse
 
-from . import service
+from ..auth import policy
+from ..core import runs
+from ..jobs import inline
+
+
+def _result(r: dict, step: str) -> dict:
+    s = r["steps"].get(step) or {}
+    return s.get("result") if isinstance(s.get("result"), dict) else {}
 
 
 def main(argv=None) -> int:
@@ -17,22 +27,38 @@ def main(argv=None) -> int:
     ap.add_argument("--lookback", type=int, default=1, help="며칠 전부터 수집할지 (기본 1)")
     a = ap.parse_args(argv)
 
-    f = service.fetch_disclosures(date=a.date, lookback_days=a.lookback)
-    if f.get("refused"):
-        print(f"중단: {f['reason']}")
+    try:
+        r = inline.run_and_wait("disclosure", {"asof": a.date, "lookback_days": a.lookback})
+    except (policy.PermissionDenied, ValueError) as e:
+        print(f"실행할 수 없음: {e}")
         return 1
-    print(f"[공시 수집] run_id={f['run_id']}  범위 {f['range']}  전체 {f['n_disclosures']}건 / 새 공시 {f['n_new']}건")
-    if f["missing_companies"]:
+    except inline.WaitTimeout as e:
+        print(str(e))
+        return 1
+    f = _result(r, "fetched")
+    reason = inline.stop_reason(r)
+    if not f:
+        print(f"중단: {reason}")
+        return 1
+    print(f"[공시 수집] run_id={r['run_id']}  범위 {f.get('range')}  전체 {f.get('n_disclosures')}건 / "
+          f"새 공시 {f.get('n_new')}건")
+    if f.get("missing_companies"):
         print(f"  고유번호를 찾지 못한 종목: {f['missing_companies']}")
-    if f["n_new"] == 0:
+    if reason:
+        print(f"중단 ({r['status']}): {reason[:300]}")
+        return 1
+    if f.get("n_new") == 0:
         print("  새 공시 없음. 브리핑을 만들지 않음")
         return 0
-    an = service.analyze_disclosures(f["run_id"])
-    print(f"  분류: 중요 {an['counts']['high']} · 참고 {an['counts']['medium']} · 그 외 {an['counts']['low']}  "
-          f"(규칙 {an['classify']['n_rule']} / LLM {an['classify']['n_llm']} / 미분류 {an['classify']['n_unclassified']})")
-    for i in an["important"]:
+    an = _result(r, "analyzed")
+    cnt, cl = an.get("counts") or {}, an.get("classify") or {}
+    print(f"  분류: 중요 {cnt.get('high')} · 참고 {cnt.get('medium')} · 그 외 {cnt.get('low')}  "
+          f"(규칙 {cl.get('n_rule')} / LLM {cl.get('n_llm')} / 미분류 {cl.get('n_unclassified')})")
+    for i in an.get("important") or []:
         print(f"  - {i['corp_name']} {i['title']}  {i['url']}")
-    b = service.draft_briefing(f["run_id"])
-    print(f"  브리핑: {b['path']}  (문장 출처: {b['source']}, 반려 {b['rejections']}회)")
-    print(f"  상태: {b['status']} → {b['next']}")
+    b = _result(r, "briefing_draft")
+    print(f"  브리핑: {runs.run_dir(r['run_id']) / 'briefing.md'}  "
+          f"(문장 출처: {b.get('source')}, 반려 {b.get('rejections')}회)")
+    print(f"  상태: {r['status']} → 승인자가 웹 화면에서 결재하거나 터미널에서: "
+          f"uv run python -m rebal.approval approve {r['run_id']} --email <승인자 이메일>")
     return 0

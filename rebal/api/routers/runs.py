@@ -49,7 +49,7 @@ def request_run(req: RunRequest, response: Response, a: Auth = Depends(writer),
     키가 같은데 내용이 다르면 422.
     """
     if req.kind == "rebalancing":
-        params = {"fund_id": req.fund_id}
+        params = {"fund_id": req.fund_id, **({"asof": req.asof.isoformat()} if req.asof else {})}
     else:
         params = {"asof": req.asof.isoformat() if req.asof else None, "lookback_days": req.lookback_days}
     body, created = service_call(a, jobs.request_run, a.principal, req.kind, params, idempotency_key,

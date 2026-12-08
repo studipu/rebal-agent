@@ -103,6 +103,7 @@ def request_run(p: Principal | None, kind: str, params: dict, idempotency_key: s
     job, created = queue.enqueue_run(
         kind=kind, asof=asof, subject=subject, meta=meta, steps=pipeline.step_names(kind),
         payload={"params": clean, "actor": actor}, requested_by_id=p.user_id, on_behalf_of_id=p.on_behalf_of_id,
+        token_id=p.token_id,
         idempotency_key=stored_key, at=at, code_version=paths.code_version())
     if not created and (job["kind"] != kind or job["payload"].get("params") != clean):
         raise IdempotencyMismatch("같은 Idempotency-Key 로 다른 내용의 요청이 이미 있습니다. 새 요청이면 새 키를 쓰세요")

@@ -41,6 +41,44 @@ def run_once(worker_id: str | None = None, now: datetime | None = None) -> dict 
     return pipeline.execute(job, worker_id, clock)
 
 
+FINISHED = ("done", "refused", "failed")
+
+
+RECLAIM_EVERY = 30.0  # run_job 이 기다리는 동안 멈춘 작업 되살리기를 확인하는 간격(초)
+
+
+def run_job(job_id: int, worker_id: str | None = None, timeout: float = 900.0, poll: float = 1.0) -> dict:
+    """정해진 작업 하나를 끝날 때까지 처리한다 (CLI 용: 웹 서버가 없어도 그 자리에서 끝나게).
+
+    queue.claim_job 으로 **그 작업만** 가져가므로 큐의 다른 작업은 건드리지 않는다.
+    웹 서버의 워커가 먼저 가져갔으면 그쪽이 끝낼 때까지 기다린다. 외부 오류로 다시 시도 대기(queued + run_after)면
+    차례가 될 때 다시 가져간다. 돌려주는 값: 끝난 작업 (status 가 done / refused / failed). timeout 초가 지나면 TimeoutError.
+    기다리는 동안 RECLAIM_EVERY 초마다 queue.reclaim_stale() 을 부른다 — 웹 워커가 가져간 채 죽었는데 다른 워커가
+    없으면 아무도 되살리지 않으므로, 되살려 queued 로 돌아오면 여기서 이어서 처리한다.
+    """
+    import time
+
+    worker_id = worker_id or default_worker_id()
+    deadline = time.monotonic() + timeout
+    next_reclaim = time.monotonic()
+    while True:
+        if time.monotonic() >= next_reclaim:
+            queue.reclaim_stale()
+            next_reclaim = time.monotonic() + RECLAIM_EVERY
+        job = queue.get_job(job_id)
+        if job is None:
+            raise FileNotFoundError(f"작업 없음: {job_id}")
+        if job["status"] in FINISHED:
+            return job
+        mine = queue.claim_job(job_id, worker_id) if job["status"] == "queued" else None
+        if mine is not None:
+            pipeline.execute(mine, worker_id, queue.now)
+            continue
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"작업 {job_id} 이 {int(timeout)}초 안에 끝나지 않았습니다 (상태 {job['status']})")
+        time.sleep(poll)
+
+
 def serve(worker_id: str | None = None, poll: float = 1.0, with_schedule: bool = True,
           stop: threading.Event | None = None, once: bool = False) -> int:
     """워커 반복. 할 일이 없으면 poll 초 쉬었다 다시 본다. 처리한 작업 수를 돌려준다.
