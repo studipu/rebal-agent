@@ -42,7 +42,7 @@
 | 19 | F1: DB 기반 (SQLAlchemy·Alembic·PostgreSQL) | PR `f1-db` |
 | 20 | F2: 인증·권한 (로그인, 역할, 4-eyes) — 첫 팀 작업 | PR `f2-auth` (`18fe39b`) |
 | 21 | F3: API v1 + 작업 워커 (QA 합류) | PR `f3-api-jobs` (`7b5aadf`) |
-| 22 | F4: MCP → API 클라이언트 | PR `f4-mcp-client` |
+| 22 | F4: MCP → API 클라이언트 | PR `f4-mcp-client` (`3367256`) |
 
 **주의: 1~10단계의 파일 경로는 11단계 이전 기준이다.** 11단계에서 폴더를 나눴으므로 지금 코드에서는 아래 위치에 있다.
 
