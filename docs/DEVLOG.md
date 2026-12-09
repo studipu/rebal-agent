@@ -43,6 +43,7 @@
 | 20 | F2: 인증·권한 (로그인, 역할, 4-eyes) — 첫 팀 작업 | PR `f2-auth` (`18fe39b`) |
 | 21 | F3: API v1 + 작업 워커 (QA 합류) | PR `f3-api-jobs` (`7b5aadf`) |
 | 22 | F4: MCP → API 클라이언트 | PR `f4-mcp-client` (`3367256`) |
+| 23 | F5: React 프론트 | PR `f5-react` |
 
 **주의: 1~10단계의 파일 경로는 11단계 이전 기준이다.** 11단계에서 폴더를 나눴으므로 지금 코드에서는 아래 위치에 있다.
 
@@ -621,6 +622,53 @@ uv run pytest -q
 - `tests/scenarios/test_scn_mcp.py` 의 "석윤 완료 전이면 건너뜀" 줄 제거 → 이제 MCP 가 깨지면 건너뛰지 않고 실패한다 (10 passed)
 - 실제 `state/rebal.db` 수정 시각 02:46 그대로 (이 브랜치로는 실제 폴더에서 아무것도 실행하지 않음)
 - 화면: 홍택이 샌드박스에서 작성자·관리자·열람자로 토큰 화면, 390px, 원문이 DOM·저장소·콘솔에 남지 않음을 확인 (승인자 캡처는 hook 때문에 생략)
+
+### 23. F5: React 프론트
+
+**왜**: 화면이 `app.js` 한 파일(1,272줄)에서 문자열로 HTML 을 만들고 있었다. 서버 응답 모양이 바뀌어도 화면이 조용히 깨지고, XSS 방어는 사람이 `esc()` 를 빠뜨리지 않는 데 달려 있었다. 포트폴리오에서 보여 줄 표준 구조(React + TypeScript, 서버 상태 관리, 타입 자동 생성, 화면 시험)로 옮긴다. 설계: `docs/fullstack_design.md` 8장. 개념: `docs/fullstack_learning.md` F5.
+
+**팀**: 홍택(React 화면 전부), 석윤(`/app/` 서빙·보안 헤더·OpenAPI 응답 모양·내보내기 스크립트), 원태(화면 시험 35개, 시험 계획 10장), 경훈(리뷰), 리드(범위·결정, CI, 문서, 커밋·PR).
+
+**리드가 정한 것**
+- 새 화면은 `frontend/`, 빌드 결과를 FastAPI 가 **같은 주소의 `/app/`** 에서 서빙 → 로그인 쿠키·CSRF·Origin 규칙을 그대로 쓴다. 지금 화면(`/`)은 F8 까지 둔다.
+- 개발 모드는 vite proxy 로 샌드박스 서버에 붙고, 서버 Origin 허용 목록은 바꾸지 않는다 (proxy 가 Origin 을 대상 주소로 바꿔 보냄 — 개발 전용).
+- 응답 타입은 손으로 쓰지 않는다: 서버 → `openapi.json` → `schema.d.ts`. CI 가 각 단계를 검사.
+- 외부 요청 없음: Google Fonts 대신 `@fontsource` 글꼴을 프로젝트 안에 (CSP `font-src 'self'`). 한 화면에서 받는 글꼴은 약 0.5MB.
+- 화면 꾸밈 도구(UI 키트·Tailwind·CSS-in-JS) 없이 기존 결재 데스크 디자인을 CSS 변수 + CSS Modules 로.
+
+**한 일**
+- `frontend/`: Vite + React 19 + TypeScript strict, React Router(`/app/login`, `/app/inbox`, `/app/disclosure`, `/app/rebalancing`, `/app/runs/:runId`, `/app/audit`, `/app/tokens`), TanStack Query, EventSource 진행 표시, Idempotency-Key, 커서 "더 보기", 역할별 메뉴·버튼, 401 → 로그인 → 보던 화면 복귀, 토큰 원문 1회 표시.
+- 브리핑 markdown 은 HTML 로 끼워 넣지 않고 정해진 형식만 요소로 바꿈. 링크는 `https://dart.fss.or.kr/` 만.
+- 서버: `/app/` 서빙(SPA fallback, 확장자 있는 없는 파일은 404, 경로 조작·숨김 파일·dist 밖 링크 거절), 보안 헤더(CSP·nosniff·프레임 금지·no-referrer), `/app/` 만 gzip, 비밀값이 담기는 API 응답에 `Cache-Control: no-store`.
+- OpenAPI: 화면이 쓰는 응답의 모양을 모두 문서화(스키마 47개, JSON 은 그대로 — `Loose` 모델), 읽기 좋은 operationId, `scripts/export_openapi.py --check`.
+- CI: 백엔드 job 에 OpenAPI 일치 검사, 새 frontend job (npm ci → 타입 재생성 비교 → typecheck → Vitest → build).
+
+**문제와 해결**
+- 사용 한도로 석윤·홍택이 중간에 멈춤 → 한도가 풀린 뒤 파일 상태부터 확인하고 이어서.
+- 빌드한 화면을 CSP 아래에서 열자 두 군데가 막힘: 작은 글꼴 조각이 `data:` 로 끼워짐(`assetsInlineLimit: 0`), zod 4 가 eval 가능 여부를 시험(`jitless`). vite dev 가 아니라 **빌드 결과를 실제 서버에서** 확인해서 잡았다.
+- 로그아웃 뒤 다음 사람이 앞 사람이 보던 화면으로 가던 문제를 React 쪽 확인 중에 찾아 고침.
+- 승인자 화면 캡처는 시험용 계정 만들기가 hook 에 막혀 생략 (우회하지 않음). 승인 버튼 상태는 화면 시험으로만 확인.
+
+**리뷰 (경훈)**: 치명·높음·중간 없음, "PR 가능". XSS 경로 없음(`dangerouslySetInnerHTML`·`eval` 0, 빌드 결과에도 eval·인라인 스크립트 0), 토큰 원문·CSRF 는 메모리에만, `/app` 경로 조작 차단, CSP 와 실제 빌드 일치, `npm audit` 0건.
+
+| 지적 | 심각도 | 결과 |
+|---|---|---|
+| vite 개발 프록시가 모든 요청의 Origin 을 허용 주소로 바꿔 개발 중 Origin 검사가 꺼짐 | 낮음 | 개발 서버 자신에서 온 요청만 바꿈 (다른 사이트 → 403 직접 확인) |
+| 응답 모델이 정수를 `1.0` 으로 바꿀 수 있고, 칸이 빠진 옛 run 상세가 500 이 될 수 있음 | 낮음 | 숫자는 `float \| int`, 옛 데이터에서 빠질 수 있는 칸은 선택 + 옛 형식 시험 |
+| CI actions 가 태그로만 고정 | 낮음 | 커밋 SHA 로 고정 |
+| 지금 화면(`/`)에 보안 헤더 없음 | 낮음 | 프레임 금지·nosniff 최소 헤더 |
+| (원태) 토큰 발급 응답에 no-store 없음 | 낮음 | `/api/v1` 전체 `Cache-Control: no-store` |
+| (참고) 401 뒤 다른 사람이 로그인하면 앞 사람이 보던 주소로 감 | 참고 | 같은 사람일 때만 복귀 + 시험 |
+
+**타입 자동 생성이 실제로 일한 순간**: 석윤이 옛 데이터를 위해 `results` 칸을 선택으로 바꾸자, 리드가 타입을 다시 만들 때 `RunDetail.tsx` 가 typecheck 에서 바로 걸렸다 ("results 가 없을 수 있음"). 화면이 조용히 깨지는 대신 검사가 알려 준 것 — F5 의 목적 그대로. `?? []` 로 고침.
+
+**확인** (리드가 혼자, 리뷰 수정 반영 후):
+- `uvx ruff check .` 통과, `export_openapi.py --check` 같음
+- `uv run pytest -q` → SQLite **458 passed, 1 skipped**, PostgreSQL **459 passed**
+- `cd frontend && npm run gen:api && npm run typecheck && npm test && npm run build` → 타입 오류 0, Vitest **56 passed**, 빌드 성공
+- 빈 DB `alembic upgrade head` → `alembic check` 누락 없음 (이번 단계 DB 구조 변경 없음)
+- 실제 `state/rebal.db` 손대지 않음
+- 화면: 홍택이 빌드 결과를 샌드박스 서버 `/app/` 에서 열어 화면별 캡처(데스크톱·390px), CSP 위반 0, 콘솔 오류 0, 지금 화면과 나란히 비교
 
 ### 남은 확인 / 다음 할 일
 - [x] DART 실데이터 확인 (14단계). 남은 것: 유상증자·전환사채 **구조화 API 실제 응답**은 이번 기간에 해당 공시가 없어 아직 못 봄 (콤마·'-' 형식).

@@ -1,0 +1,120 @@
+/* 여러 화면이 같이 쓰는 부품 모양: 제목, 버튼, 입력, 표 상자, 장부(목록), 상태 표시, 안내 상자. */
+
+/* ---------- 글자 ---------- */
+.pageTitle { font: 600 28px/1.25 var(--doc); letter-spacing: -0.015em; margin: 0 0 var(--s2); }
+.lede { margin: 0 0 var(--s6); color: var(--ink-2); max-width: 60ch; }
+.section { font: 600 17px/1.4 var(--ui); margin: 0 0 var(--s3); }
+.block { margin-top: var(--s7); }
+.block:first-child { margin-top: 0; }
+.sectionNote { margin: calc(-1 * var(--s2)) 0 var(--s3); font-size: 13px; color: var(--ink-2); }
+.muted { color: var(--ink-2); }
+.num { text-align: right !important; white-space: nowrap; }
+.srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.loading { color: var(--ink-2); padding: var(--s6) 0; }
+.errorBox { padding: var(--s5); background: var(--sheet); border-left: 3px solid var(--bad); }
+.errorBox p { margin: var(--s2) 0 var(--s3); }
+.badText { color: var(--bad); }
+.back { display: inline-block; margin-bottom: var(--s4); font-size: 14px; }
+
+/* ---------- 버튼 ---------- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--s2);
+  min-height: 40px; padding: 0 var(--s4);
+  border: 1px solid var(--navy); border-radius: var(--r-ctl);
+  background: var(--navy); color: #fff; font: 500 15px/1 var(--ui);
+  cursor: pointer; text-decoration: none; touch-action: manipulation; white-space: nowrap;
+  transition: background-color .15s var(--ease);
+}
+.btn:hover { background: var(--navy-hover); color: #fff; }
+.secondary { background: var(--sheet); color: var(--ink); border-color: var(--rule-2); }
+.secondary:hover { background: #f3f4f3; color: var(--ink); }
+/* 승인 버튼만 인주색 */
+.approve { background: var(--seal); border-color: var(--seal); }
+.approve:hover { background: #a11f15; color: #fff; }
+/* 되돌릴 수 없는 일(토큰 폐기 확정)에만 */
+.danger { background: var(--bad); border-color: var(--bad); color: #fff; }
+.danger:hover { background: #7f231b; color: #fff; }
+.small { min-height: 32px; padding: 0 var(--s3); font-size: 13px; }
+.btn:disabled, .btn[aria-busy="true"] { opacity: .5; cursor: not-allowed; }
+.btn[aria-busy="true"]::before {
+  content: ""; width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---------- 입력 ---------- */
+.field { display: grid; gap: var(--s1); }
+.field label { font-size: 13px; font-weight: 500; }
+.formRow { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s4); }
+.formRow .field { min-width: 160px; }
+.err { color: var(--bad); font-size: 14px; margin: var(--s2) 0 0; }
+
+/* ---------- 표 ---------- */
+/* position: relative — 표 안의 화면 읽기 전용 글자가 스크롤 상자 밖으로 새어 좁은 화면이 밀리지 않게 */
+.tableWrap { position: relative; overflow-x: auto; background: var(--sheet); border: 1px solid var(--rule); }
+.tableWrap tbody th[scope="row"] { white-space: nowrap; }
+
+/* ---------- 장부(목록): 카드 대신 괘선 ---------- */
+.ledger { background: var(--sheet); border: 1px solid var(--rule); border-radius: 2px; }
+.ledgerRow {
+  display: grid; grid-template-columns: 112px minmax(0, 1fr) auto; gap: var(--s4); align-items: center;
+  padding: var(--s4) var(--s5); border-top: 1px solid var(--rule);
+  color: inherit; text-decoration: none;
+}
+.ledgerRow:first-child { border-top: 0; }
+a.ledgerRow:hover { background: #f6f7f6; color: inherit; }
+.kind { font-size: 13px; color: var(--ink-2); }
+.title { font-weight: 600; }
+.facts { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); font-size: 13px; color: var(--ink-2); margin-top: 2px; }
+.facts b { font-weight: 500; color: var(--ink); }
+.rowWarn { display: block; margin-top: 2px; font-size: 13px; font-weight: 500; color: var(--amber); }
+.rowReason { display: block; margin-top: 2px; font-size: 13px; color: var(--ink-2); }
+.ledgerEmpty { padding: var(--s6) var(--s5); color: var(--ink-2); }
+.ledgerEmpty p { margin: 0 0 var(--s3); }
+.ledgerEmpty .btn { margin-right: var(--s2); }
+.moreRow { margin-top: var(--s4); display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; }
+
+/* ---------- 상태 표시: 색 + 글자 ---------- */
+.state { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; white-space: nowrap; }
+.state::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.state[data-state="pending_review"], .state[data-state="running"] { color: var(--navy); }
+.state[data-state="approved"] { color: var(--seal); }
+.state[data-state="rejected"], .state[data-state="invalidated"], .state[data-state="exported"],
+.state[data-state="queued"], .state[data-state="in_progress"], .state[data-state="done"], .state[data-state="incomplete"] { color: var(--ink-2); }
+.state[data-state="blocked"], .state[data-state="refused"], .state[data-state="failed"] { color: var(--bad); }
+.state[data-state="queued"]::before { background: transparent; border: 1.5px dashed currentColor; }
+.state[data-state="running"]::before, .state[data-state="in_progress"]::before { background: transparent; border: 1.5px solid currentColor; }
+
+/* ---------- 상자 ---------- */
+.box { background: var(--sheet); border: 1px solid var(--rule); padding: var(--s5); }
+.box h2 { font: 600 15px/1.4 var(--ui); margin: 0 0 var(--s3); }
+/* 안내: 결재할 수 없는 이유 등. 경고가 아니라 안내라 조용한 회색 괘선 */
+.notice { border-left: 3px solid var(--ink-2); background: #f5f6f5; padding: var(--s3) var(--s4); font-size: 14px; }
+.notice strong { display: block; font-weight: 600; margin-bottom: 2px; }
+.notice p { margin: 0; color: var(--ink-2); word-break: keep-all; overflow-wrap: anywhere; }
+.notice + .notice { margin-top: var(--s2); }
+/* 주의: 결재를 막지 않는 확인 요청 (호박색) */
+.caution { border-left-color: var(--amber); background: var(--amber-bg); }
+.caution strong { color: var(--amber); }
+.caution p { color: var(--ink); }
+.banner { padding: var(--s4) var(--s5); border-left: 3px solid var(--bad); background: var(--bad-bg); margin-bottom: var(--s5); }
+.banner strong { display: block; margin-bottom: var(--s1); }
+.bannerNote { border-color: var(--amber); background: var(--amber-bg); }
+/* 권한이 없어 버튼을 쓸 수 없을 때의 한 줄 설명 */
+.permNote { margin: var(--s3) 0 0; font-size: 13px; color: var(--ink-2); }
+
+/* ---------- 알림(토스트) ---------- */
+.toast {
+  position: fixed; left: 50%; bottom: var(--s5); transform: translate(-50%, 16px);
+  background: var(--ink); color: #fff; padding: 10px var(--s4); border-radius: var(--r-ctl);
+  font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s var(--ease), transform .2s var(--ease);
+  max-width: min(560px, calc(100vw - 32px));
+}
+.toastShow { opacity: 1; transform: translate(-50%, 0); }
+
+@media (max-width: 860px) {
+  .ledgerRow { grid-template-columns: minmax(0, 1fr); gap: var(--s1); padding: var(--s4); }
+  .pageTitle { font-size: 24px; }
+  .tableWrap th, .tableWrap td { white-space: nowrap; }
+}
+.stack { margin-top: var(--s4); }

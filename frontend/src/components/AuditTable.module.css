@@ -1,0 +1,5 @@
+.actor { font-size: 13px; }
+.human { color: var(--seal); font-weight: 500; }
+.user { display: block; color: var(--ink); font-weight: 400; }
+.res { font-size: 13px; color: var(--ink-2); max-width: 48ch; }
+.bad { color: var(--bad); }
