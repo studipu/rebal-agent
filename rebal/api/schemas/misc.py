@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .common import PersonRef, UserOut
+from .common import AuditRecord, PersonRef, UserOut
 
 
 class LoginIn(BaseModel):
@@ -25,16 +25,43 @@ class MeOut(BaseModel):
     via: Literal["session", "token"]
 
 
+class OffTarget(BaseModel):
+    """목표 비중에서 기준 이상 벗어난 종목."""
+
+    model_config = ConfigDict(extra="allow")
+
+    ticker: str
+    name: str
+    weight: float | int
+    target_weight: float | int
+    drift: float | int
+
+
+class FundSummary(BaseModel):
+    """펀드 한 개 현황 (숫자는 업무 함수가 계산한 그대로)."""
+
+    model_config = ConfigDict(extra="allow")
+
+    fund_id: str
+    asof: str
+    nav_krw: int | float
+    cash_krw: int | float
+    cash_weight: float | int
+    n_positions: int
+    n_off_target: int
+    off_target: list[OffTarget]
+
+
 class FundsOut(BaseModel):
     asof: str
-    drift_threshold: float
-    funds: list[dict[str, Any]]
+    drift_threshold: float | int
+    funds: list[FundSummary]
 
 
 class AuditOut(BaseModel):
     days: list[str]
     date: str | None = None
-    records: list[dict[str, Any]]
+    records: list[AuditRecord]
 
 
 class StatusOut(BaseModel):

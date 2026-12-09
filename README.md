@@ -80,6 +80,15 @@ uv run python -m rebal.web                # http://127.0.0.1:8765 이 브라우�
 
 자세한 사용법: `docs/web_guide.md`
 
+**새 화면 (React, F5)**: `http://127.0.0.1:8765/app/` — 처음 한 번 빌드가 필요하다.
+
+```bash
+cd frontend && npm ci && npm run build && cd ..   # frontend/dist 생성
+uv run python -m rebal.web                        # → /app/ 에서 새 화면, / 에는 지금 화면(F8 까지)
+```
+
+화면 개발: `cd frontend && npm run dev` (시험 서버 8766 에 연결), 시험 `npm test`, 타입 검사 `npm run typecheck`. 서버 API 를 바꿨다면 `uv run python scripts/export_openapi.py` 후 `npm run gen:api`.
+
 | 화면 | 하는 일 |
 |---|---|
 | 결재함 | 두 기능의 초안을 한곳에서. 결재 대기·승인·반려·차단 상태 |

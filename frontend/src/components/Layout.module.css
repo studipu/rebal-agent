@@ -1,0 +1,53 @@
+.shell { display: grid; grid-template-columns: 216px minmax(0, 1fr); min-height: 100dvh; }
+.skip { position: absolute; left: -999px; top: 8px; background: var(--sheet); padding: 8px 12px; z-index: 100; }
+.skip:focus { left: 8px; }
+.side {
+  position: sticky; top: 0; height: 100dvh;
+  display: flex; flex-direction: column; gap: var(--s5);
+  padding: var(--s5) var(--s4);
+  border-right: 1px solid var(--rule);
+}
+.brand { display: flex; align-items: center; gap: var(--s3); color: var(--ink); text-decoration: none; }
+.brand:hover { color: var(--ink); }
+.brandMark {
+  display: grid; place-items: center; width: 34px; height: 34px;
+  border: 2px solid var(--seal); border-radius: 50%;
+  color: var(--seal); font: 700 17px/1 var(--doc);
+}
+.brandName { font: 600 17px/1.2 var(--doc); letter-spacing: -0.01em; }
+.navWrap { min-width: 0; }
+.nav { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.nav a {
+  display: flex; align-items: center; justify-content: space-between;
+  min-height: 40px; padding: 0 var(--s3);
+  border-radius: var(--r-ctl); color: var(--ink); text-decoration: none; font-weight: 500;
+}
+.nav a:hover { background: rgba(29, 35, 43, .06); }
+.nav a[aria-current="page"], .nav a.active { background: var(--sheet); box-shadow: inset 3px 0 0 var(--ink); }
+.count {
+  min-width: 22px; padding: 0 6px; border-radius: 11px;
+  background: var(--ink); color: #fff; font-size: 12px; line-height: 22px; text-align: center;
+}
+.whoami { margin-top: auto; display: grid; gap: var(--s2); padding-top: var(--s4); border-top: 1px solid var(--rule); }
+.whoami button { justify-self: start; }
+.whoText { display: grid; }
+.whoName { font: 600 15px/1.35 var(--doc); }
+.whoRole { font-size: 13px; color: var(--ink-2); }
+.conn { margin: 0; font-size: 13px; color: var(--ink-2); display: grid; gap: var(--s2); }
+.conn div { display: grid; }
+.conn dd { margin: 0; color: var(--ink); }
+.conn dd.off { color: var(--amber); }
+.main { padding: var(--s6) var(--s6) var(--s7); max-width: 1240px; outline: none; min-width: 0; }
+
+@media (max-width: 860px) {
+  /* 위쪽 줄(머리)은 내용 높이만, 남는 높이는 본문이 갖는다 (내용이 짧은 화면에서 머리가 늘어나지 않게) */
+  .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  .side { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4); border-right: 0; border-bottom: 1px solid var(--rule); align-content: flex-start; }
+  .navWrap { order: 2; flex: 1 1 100%; }
+  .nav { grid-auto-flow: column; justify-content: start; overflow-x: auto; }
+  .nav a { white-space: nowrap; gap: var(--s2); }
+  .conn { display: none; }
+  .whoami { order: 1; margin: 0 0 0 auto; padding: 0; border: 0; display: flex; align-items: center; gap: var(--s3); }
+  .whoText { text-align: right; }
+  .main { padding: var(--s5) var(--s4) var(--s7); }
+}

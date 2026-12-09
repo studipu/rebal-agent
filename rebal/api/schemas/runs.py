@@ -13,9 +13,9 @@ from __future__ import annotations
 from datetime import date
 from typing import Any, Literal
 
-from pydantic import AliasChoices, BaseModel, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
-from .common import PersonRef
+from .common import AuditRecord, Loose, PersonRef
 
 RunStatus = Literal["queued", "running", "refused", "failed", "done", "pending_review", "approved", "rejected",
                     "invalidated", "exported", "incomplete"]
@@ -116,15 +116,191 @@ class DocumentOut(BaseModel):
     file: str
 
 
+# ---- run 상세의 중첩 모양 (Loose) ----
+# 필수는 "어느 때 만든 run 이든 늘 있는" 칸만. 예전 run(F1 이전에 파일에서 가져온 것 등)은 칸이 빠질 수 있어,
+# 그런 칸은 선택으로 둔다 (필수로 두면 응답 검증에서 500 이 난다). 숫자는 받은 그대로 (정수가 1.0 이 되지 않게 float | int).
+
+Num = float | int
+
+
+class OrderRow(Loose):
+    """주문 한 줄 (orders.csv 그대로라 값은 모두 문자열)."""
+
+    ticker: str
+    side: str
+    quantity: str
+    fund_id: str | None = None
+    name: str | None = None
+    ref_price: str | None = None
+    est_amount: str | None = None
+    est_cost: str | None = None
+    weight_before: str | None = None
+    weight_after: str | None = None
+    target_weight: str | None = None
+    drift_before: str | None = None
+    drift_after: str | None = None
+    scaled: str | None = None
+
+
+class PositionAfterRow(Loose):
+    """주문 후 보유 한 줄 (positions_after.csv 그대로라 값은 모두 문자열)."""
+
+    ticker: str
+    name: str | None = None
+    qty_before: str | None = None
+    order_qty: str | None = None
+    qty_after: str | None = None
+    price_krw: str | None = None
+    weight_before: str | None = None
+    weight_after: str | None = None
+    target_weight: str | None = None
+    drift_before: str | None = None
+    drift_after: str | None = None
+
+
+class RuleResult(Loose):
+    """규칙 하나의 결과. details: 위반·경고 항목 (규칙마다 칸이 다름, 예: ticker·name·value·limit). severity 는 한도 규칙만."""
+
+    rule: str
+    passed: bool
+    desc: str | None = None
+    details: list[dict[str, Any]] | None = None
+    severity: str | None = None
+
+
+class ComplianceOut(Loose):
+    """한도 점검 (C1 단일종목 비중, C2 회전율, C3 매매금지). blocked_by: 막은 규칙들."""
+
+    passed: bool
+    blocked_by: list[str] | None = None
+    warnings: list[Any] | None = None
+    results: list[RuleResult] | None = None
+
+
+class ValidationMetrics(Loose):
+    """효과 지표: 목표 이탈 종목 수·이탈 합 (전 → 후), 예상 비용."""
+
+    M1_off_target_before: int | None = None
+    M1_off_target_after: int | None = None
+    M2_abs_drift_sum_before: Num | None = None
+    M2_abs_drift_sum_after: Num | None = None
+    M3_est_cost_krw: Num | None = None
+
+
+class ValidationOut(Loose):
+    """주문 검증 V1~V6. failed: 실패한 규칙들."""
+
+    passed: bool
+    failed: list[str] | None = None
+    results: list[RuleResult] | None = None
+    metrics: ValidationMetrics | None = None
+
+
 class RebalancingDetail(BaseModel):
-    orders: list[dict[str, Any]]
-    positions_after: list[dict[str, Any]]
-    compliance: dict[str, Any] | None = None
-    validation: dict[str, Any] | None = None
+    orders: list[OrderRow]
+    positions_after: list[PositionAfterRow]
+    compliance: ComplianceOut | None = None
+    validation: ValidationOut | None = None
+
+
+class ClassifyStats(Loose):
+    """분류 방식별 건수. llm_status: LLM 을 썼나 (꺼짐·오류 등)."""
+
+    n_rule: int | None = None
+    n_llm: int | None = None
+    n_unclassified: int | None = None
+    llm_status: str | None = None
+
+
+class AnalysisMeta(Loose):
+    n_companies: int | None = None
+    range: str | None = None
+    classify: ClassifyStats | None = None
+    rules_sha256: str | None = None
+    rules_changed_since_fetch: bool | None = None
+
+
+class ImportanceCounts(Loose):
+    high: int | None = None
+    medium: int | None = None
+    low: int | None = None
+
+
+class AnalysisSummary(Loose):
+    meta: AnalysisMeta | None = None
+    counts: ImportanceCounts | None = None
 
 
 class DisclosureDetail(BaseModel):
-    analysis: dict[str, Any] | None = None
+    analysis: AnalysisSummary | None = None
+
+
+class DraftAttempt(Loose):
+    """초안 문장 만들기 시도 한 번 (LLM 호출 또는 템플릿)."""
+
+    attempt: int | None = None
+    result: str | None = None
+    status: str | None = None
+    detail: str | None = None
+    model: str | None = None
+    request_id: str | None = None
+
+
+class DraftItemMeta(Loose):
+    source: str | None = None
+    rejections: int | None = None
+    attempts: list[DraftAttempt] | None = None
+
+
+class DraftMeta(Loose):
+    """초안 만든 과정. 주문 메일: source·attempts·number_check. 브리핑: 공시별 items·n_llm·n_template.
+    rejections: 숫자 대조에서 반려된 횟수."""
+
+    rejections: int | None = None
+    source: str | None = None
+    attempts: list[DraftAttempt] | None = None
+    number_check: str | None = None
+    items: dict[str, DraftItemMeta] | None = None
+    n_llm: int | None = None
+    n_template: int | None = None
+
+
+class ApprovalEventOut(Loose):
+    """결재 이력 한 줄 (requested / approved / rejected / invalidated / exported …). 나머지 칸은 있을 때만 온다.
+    by·by_id: 결재한 사람, channel: web / api / cli, comment: 결재 의견, to: 내보낸 파일, reason: 무효가 된 이유."""
+
+    at: str
+    event: str
+    by: str | None = None
+    by_id: int | None = None
+    channel: str | None = None
+    comment: str | None = None
+    to: str | None = None
+    reason: str | None = None
+
+
+class ApprovalOut(BaseModel):
+    """결재 기록. files: 이름 → 결재 요청 때 고정한 sha256. participant_ids: 이 run 에 손댄 사람(결재 불가).
+    unattributed_service: 누가 시켰는지 모르는 서비스 계정이 손댐(화면 경고). 승인된 run 이면 verify 가 붙는다."""
+
+    model_config = ConfigDict(extra="allow")
+
+    run_id: str
+    status: str
+    file_names: dict[str, str]
+    export_file: str | None
+    files: dict[str, str]
+    reviewer: str | None
+    decided_at: str | None
+    comment: str | None
+    history: list[ApprovalEventOut]
+    requested_by_id: int | None
+    on_behalf_of_id: int | None
+    decided_by_id: int | None
+    requested_by: PersonRef | None
+    on_behalf_of: PersonRef | None
+    participant_ids: list[int]
+    unattributed_service: bool
 
 
 class RunDetail(BaseModel):
@@ -134,13 +310,13 @@ class RunDetail(BaseModel):
     run: RunInfo
     steps: list[StepOut]
     job: JobOut | None = None
-    approval: dict[str, Any] | None = None
+    approval: ApprovalOut | None = None
     can_decide: CanDecide | None = None
     created_by: PersonRef | None = None
     artifacts: list[ArtifactOut]
     document: DocumentOut | None = None
-    draft_meta: dict[str, Any] | None = None
-    audit: list[dict[str, Any]]
+    draft_meta: DraftMeta | None = None
+    audit: list[AuditRecord]
     rebalancing: RebalancingDetail | None = None
     disclosure: DisclosureDetail | None = None
 

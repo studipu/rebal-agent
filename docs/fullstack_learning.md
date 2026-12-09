@@ -114,6 +114,12 @@
 | **Bearer 토큰** | "이 값을 가진 사람(프로그램)이 들어온다"는 출입증. 요청 머리말 `Authorization: Bearer …` 로 보냄 | 출입 카드 | `REBAL_AGENT_TOKEN` |
 | **토큰 폐기 (Revocation)** | 발급한 토큰을 무효로 만들기. 이미 맡겨 둔 일도 실행 직전에 다시 확인 | 분실 카드 정지 | `DELETE /tokens/{id}`, `jobs.token_id` |
 | **API 클라이언트** | 서버의 API 를 불러 쓰는 쪽 프로그램. 서버 안의 함수에 직접 손대지 않음 | 창구 앞 손님 | `rebal_mcp/client.py` |
+| **컴포넌트** | 화면 조각을 함수 하나로 만든 것. 같은 조각을 여러 화면에서 다시 씀 | 서식 도장 | `ApprovalPanel.tsx` |
+| **SPA (단일 페이지 앱)** | 페이지를 새로 받지 않고 주소에 맞춰 화면만 바꾸는 웹 앱 | 한 권짜리 바인더에서 탭만 넘김 | `/app/` |
+| **캐시 (서버 상태)** | 서버에서 받은 데이터를 잠시 기억해 다시 쓰기 | 자주 보는 서류 사본 | TanStack Query |
+| **타입 자동 생성** | API 명세에서 화면 코드용 타입을 만들어 서버·화면 불일치를 검사로 잡기 | 양식이 바뀌면 작성 칸도 같이 바뀜 | `npm run gen:api` |
+| **CSP** | 화면이 쓸 수 있는 스크립트·글꼴·접속 출처를 브라우저에 알려 주는 보안 헤더 | 출입 허가 명단 | `/app` 응답 헤더 |
+| **XSS** | 남이 넣은 글자가 화면에서 스크립트로 실행되는 공격 | 서류에 숨겨 둔 지시문 | `lib/Briefing.tsx` 가 막음 |
 | **E2E 테스트** | 실제 브라우저로 사용자처럼 처음부터 끝까지 눌러 보는 테스트 | 모의 고객 | Playwright |
 
 ---
@@ -616,9 +622,97 @@ uv run pytest -q tests/test_mcp.py tests/test_cli.py tests/scenarios/test_scn_mc
 - 같은 OS 사용자로 도는 에이전트가 DB 파일을 직접 여는 길 → F6 (컨테이너 분리).
 - 화면을 React 로 옮기고 OpenAPI 에서 TypeScript 타입 생성 → F5.
 
-### F5. React 프론트 — *예정*
-- 배우는 것: 컴포넌트, 라우팅, 서버 상태 관리(TanStack Query), 타입 자동 생성(OpenAPI → TS), SSE 연결.
-- 확인 질문 예: API 응답 모양이 바뀌면 프론트에서 어떻게 바로 알 수 있나?
+### F5. React 프론트 — *완료 (DEVLOG 23단계, 브랜치 `f5-react`)*
+
+**한 문장 요약**: 자바스크립트 파일 하나(`app.js`, 1,272줄)에 손으로 HTML 을 붙이던 화면을 **React + TypeScript** 로 옮기고, **서버의 API 명세에서 타입을 자동으로 만들어** 서버와 화면이 어긋나면 검사 단계에서 바로 드러나게 했다.
+
+**전과 후**
+
+| | F4 까지 (`/`) | F5 (`/app/`) |
+|---|---|---|
+| 화면 코드 | `rebal/web/static/app.js` 한 파일, 문자열로 HTML 조립 + `esc()` | `frontend/src/` 의 컴포넌트·페이지 수십 개, React 가 글자를 자동으로 안전하게 넣음 |
+| 서버 응답 모양 | 화면 코드가 "이 칸이 있겠지" 하고 읽음 | `openapi.json` → `schema.d.ts` 자동 생성. 칸 이름이 바뀌면 `typecheck` 실패 |
+| 서버 데이터 | 화면마다 fetch 하고 직접 다시 그림 | TanStack Query 가 받아 두고(캐시), 로딩·오류 상태를 같은 방식으로 |
+| 주소 | `#/runs/...` (해시) | `/app/runs/...` (React Router, 새로고침해도 같은 화면) |
+| 보안 헤더 | 없음 | CSP(이 컴퓨터 밖 스크립트·글꼴·접속 금지), 프레임 금지 등 |
+| 시험 | 서버 쪽만 | Vitest 55개 (역할별 버튼, 401·로그아웃, 진행 알림, XSS, 토큰 원문) |
+
+**화면 하나가 뜨기까지**
+```
+브라우저 → GET /app/runs/20261209_FUND-B_01
+   │  서버: frontend/dist 에 그런 파일이 없음 → index.html 을 준다 (SPA fallback)
+   ▼
+index.html → /app/assets/*.js (React 앱, gzip 으로 압축)
+   │  React Router 가 주소를 보고 RunDetail 페이지를 고름
+   ▼
+TanStack Query: GET /api/v1/runs/{id}  (쿠키로 로그인 확인, 응답 타입은 schema.d.ts)
+   │  만드는 중이면 EventSource 로 /events 를 열어 단계 진행을 받음 (화면을 떠나면 닫음)
+   ▼
+결재 버튼: 서버가 준 can_decide·사유로만 보임. 막는 건 여전히 서버.
+```
+
+**타입 자동 생성이 지키는 것**
+```
+서버 코드 (pydantic 응답 모델)
+   │ scripts/export_openapi.py        ← CI: 커밋된 openapi.json 과 다르면 실패
+   ▼
+frontend/src/api/openapi.json
+   │ npm run gen:api (openapi-typescript) ← CI: 다시 만든 schema.d.ts 가 다르면 실패
+   ▼
+frontend/src/api/schema.d.ts
+   │ npm run typecheck                ← CI: 화면 코드가 없는 칸을 읽으면 실패
+   ▼
+화면 코드
+```
+원태가 직접 확인: `next_cursor` 를 `cursor_next` 로 바꾸자 `Inbox.tsx` 에서 typecheck 가 실패했다.
+
+**지도 (읽는 순서)**
+1. `frontend/src/main.tsx`·`App.tsx` — 시작점과 주소별 페이지.
+2. `frontend/src/api/client.ts` — 모든 API 호출: CSRF 헤더, problem+json 오류, 401 이면 로그인으로.
+3. `frontend/src/auth/AuthContext.tsx` — 로그인한 사람·권한(`/auth/me` 의 permissions), 로그아웃 때 캐시·알림 비우기.
+4. `frontend/src/components/RunProgress.tsx` — SSE 진행 표시. 연결은 하나, 끝나거나 화면을 떠나면 닫음.
+5. `frontend/src/components/ApprovalPanel.tsx` — 결재란. 버튼 대신 이유가 보이는 경우.
+6. `frontend/src/lib/Briefing.tsx` — 브리핑 원문을 HTML 로 끼워 넣지 않고 정해진 형식만 요소로 바꿈 (XSS 방지).
+7. `frontend/src/pages/Tokens.tsx` — 토큰 원문을 화면 상태에만 두고 지우는 법.
+8. `rebal/web/app.py` 의 `/app` 부분 — 빌드 결과 서빙, 경로 보호, 보안 헤더, gzip.
+
+**직접 해 보기**
+```bash
+cd frontend
+npm ci                 # package-lock.json 그대로 설치 (처음 한 번)
+npm test               # 화면 시험 (Vitest)
+npm run typecheck      # 타입 검사
+npm run build          # frontend/dist 생성
+cd ..
+uv run python -m rebal.web     # → http://127.0.0.1:8765/app/  (지금 화면 / 도 F8 까지 그대로)
+
+# 서버 API 를 바꿨다면
+uv run python scripts/export_openapi.py && (cd frontend && npm run gen:api)
+```
+
+**망가뜨려 보기**
+- `frontend/src/api/openapi.json` 에서 `next_cursor` 한 곳을 다른 이름으로 바꾸고 `npm run gen:api && npm run typecheck` → `Inbox.tsx` 에서 실패. 되돌리기: `git checkout -- frontend/src/api`.
+- `lib/Briefing.tsx` 대신 `<div dangerouslySetInnerHTML={{__html: text}} />` 로 그리게 바꾸고 `npm test` → XSS 시험(`qa-xss`, `Briefing.test`)이 실패한다. (꼭 되돌리기)
+- `vite.config.ts` 의 `assetsInlineLimit: 0` 을 지우고 빌드해 `/app/` 을 열면 → 브라우저 콘솔에 CSP 위반(글꼴 `data:`)이 뜬다. 보안 헤더가 실제로 일하고 있다는 증거.
+
+**스스로 확인 질문**
+- Q. API 응답 모양이 바뀌면 프론트에서 어떻게 바로 알 수 있나?
+  A. 서버 코드 → openapi.json → schema.d.ts 를 자동으로 만들고, 화면 코드는 그 타입으로만 응답을 읽는다. 칸 이름이 바뀌면 `typecheck` 가 실패하고, CI 는 각 단계의 생성 결과가 커밋된 것과 같은지도 검사한다.
+- Q. React 를 쓰면 XSS 걱정이 없나?
+  A. React 는 글자를 넣을 때 자동으로 안전하게 바꿔 주지만, `dangerouslySetInnerHTML` 이나 `href` 에 서버 값을 넣으면 그대로 뚫린다. 그래서 브리핑 원문은 직접 정한 형식만 요소로 바꾸고, 링크는 DART 주소만 허용했다.
+- Q. 서버 데이터를 왜 TanStack Query 로 다루나?
+  A. 받은 데이터를 기억해 두었다가(캐시) 같은 화면에 다시 오면 바로 보여 주고, 로딩·오류·다시 받기를 모든 화면에서 같은 방식으로 처리한다. 대신 로그아웃 때 캐시를 비워야 앞 사람의 데이터가 남지 않는다.
+- Q. SPA fallback 은 무엇이고 왜 필요한가?
+  A. React 앱은 index.html 하나에서 주소를 보고 화면을 고른다. `/app/runs/…` 를 새로고침하면 서버에는 그런 파일이 없으니 index.html 을 대신 준다. 단, `.js` 처럼 확장자가 있는데 없는 파일은 index 로 덮지 않고 404 — 그래야 잘못된 배포가 숨지 않는다.
+- Q. CSP 는 무엇을 막나?
+  A. 브라우저에게 "이 화면은 우리 서버의 스크립트·글꼴·접속만 쓴다"고 알려 주는 헤더. 누군가 스크립트를 끼워 넣어도 외부로 데이터를 보내거나 외부 스크립트를 불러오지 못한다. 그래서 글꼴도 Google 대신 프로젝트 안에 넣었다.
+- Q. API 응답은 왜 gzip 으로 압축하지 않나?
+  A. 비밀값(CSRF 토큰)과 사용자가 넣은 값이 한 응답에 섞이면, 압축된 크기 차이로 비밀을 한 글자씩 추측하는 공격(BREACH)이 가능하다. 그래서 압축은 화면 파일(`/app/`)에만 한다.
+
+**이번 단계에서 하지 않은 것 (다음 단계로)**
+- 지금 화면(`/`, `app.js`) 삭제 → F8. 그때까지 두 화면이 같은 API 를 쓴다.
+- 실제 브라우저로 사람처럼 눌러 보는 E2E 시험(Playwright) → F7.
+- 한 컨테이너에서 빌드·서빙 (`npm run build` 를 Docker 이미지 안에서) → F6.
 
 ### F6. Docker Compose — *예정*
 - 배우는 것: 이미지·컨테이너, 서비스 간 네트워크, 볼륨, 환경 변수로 비밀값 주입.
