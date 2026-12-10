@@ -44,7 +44,7 @@
 | 21 | F3: API v1 + 작업 워커 (QA 합류) | PR `f3-api-jobs` (`7b5aadf`) |
 | 22 | F4: MCP → API 클라이언트 | PR `f4-mcp-client` (`3367256`) |
 | 23 | F5: React 프론트 | PR `f5-react` (`8d61069`) |
-| 24 | F6: Docker Compose (DevOps 합류) | PR `f6-docker` |
+| 24 | F6: Docker Compose (DevOps 합류) | PR `f6-docker` (`1d92136`) |
 
 **주의: 1~10단계의 파일 경로는 11단계 이전 기준이다.** 11단계에서 폴더를 나눴으므로 지금 코드에서는 아래 위치에 있다.
 
