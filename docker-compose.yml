@@ -1,19 +1,50 @@
-# 지금(F1)은 DB 하나만. F6 에서 api·worker·web 을 추가한다 (docs/fullstack_design.md 10장).
+# rebal-agent 시연 인스턴스 (F6, docs/fullstack_design.md 10장).
 #
-#   docker compose up -d db          PostgreSQL 시작 (localhost:5432)
-#   docker compose down              멈춤 (데이터는 pgdata 볼륨에 남음)
-#   docker compose down -v           멈추고 데이터까지 삭제
+#   docker compose up -d --build     전부 시작 → http://127.0.0.1:8080/app/  (이 컴퓨터에서만)
+#   docker compose down              멈춤 (데이터는 볼륨에 남음)
+#   docker compose down -v           멈추고 볼륨까지 삭제 — 주의: 시연 데이터뿐 아니라 개발용 db 볼륨(pgdata,
+#                                    개발 DB rebal 과 팀원 시험 DB rebal_seokyoon·rebal_wontae 포함)도 지워진다
+#   시연 데이터만 지우기             docker compose down && docker volume rm fund_rebalancing_rebal_home
+#                                    && docker compose up -d db && docker compose exec db dropdb -U rebal rebal_demo
+#   docker compose up -d db          개발용: DB 만 (앱은 로컬에서 uv run ...)
 #
-# 앱이 이 DB 를 쓰게 하려면 .env 에  REBAL_DATABASE_URL=postgresql+psycopg://rebal:rebal@localhost:5432/rebal
+# 서비스
+#   db      PostgreSQL 17. 개발용으로도 쓰므로 127.0.0.1:5432 로 연다. 시연은 별도 데이터베이스 rebal_demo 를 쓴다.
+#   api     FastAPI (워커·예약 없이). 시작할 때 alembic upgrade head + 데이터 준비(bootstrap-home). 호스트에는 열지 않는다.
+#   worker  같은 이미지로 작업 워커 (평일 07:30 공시 브리핑 예약 포함)
+#   web     nginx: React 화면(/app/) + /api 와 예전 화면(/)을 api 로. 호스트에 여는 것은 이것 하나 (127.0.0.1:8080)
+#
+# 비밀값: 이 폴더의 .env 에서 필요한 값만 아래 ${...} 로 골라 넘긴다 (env_file 로 전부 넘기지 않는다).
+# 실제 사용자 폴더(state/, state/rebal.db)는 마운트하지 않는다. 시연 데이터는 볼륨 rebal_home 에 따로 생긴다.
+# 시연 계정은 자동으로 만들지 않는다 — 사람이 직접 만든다 (README Docker 절).
+
+# 컨테이너 권한 줄이기: 권한 상승 금지, 리눅스 특수 권한(capability) 모두 빼기 — 8080·8000 은 특권이 필요 없는 포트
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+x-app-env: &app-env
+  REBAL_DATABASE_URL: postgresql+psycopg://rebal:rebal@db:5432/rebal_demo
+  REBAL_HOME: /data
+  # 브라우저가 보는 주소 = nginx 공개 포트. 화면 요청의 Origin 검사가 이 목록과 비교한다 (rebal/api/deps.py)
+  REBAL_PUBLIC_ORIGINS: http://127.0.0.1:8080,http://localhost:8080
+  TZ: Asia/Seoul
+  DART_API_KEY: ${DART_API_KEY:-}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  REBAL_LLM_MODEL: ${REBAL_LLM_MODEL:-claude-opus-5-5}
+  REBAL_LLM_DISABLED: ${REBAL_LLM_DISABLED:-0}
+
 services:
   db:
-    image: postgres:17
+    image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9   # postgres:17 고정
     environment:
       POSTGRES_USER: rebal
-      POSTGRES_PASSWORD: rebal   # 로컬 개발용. 공개 배포에서는 .env 로 바꾼다
+      POSTGRES_PASSWORD: rebal   # 로컬 개발·시연용. 공개 배포에서는 .env 로 바꾼다
       POSTGRES_DB: rebal
     ports:
-      - "127.0.0.1:5432:5432"    # 이 컴퓨터에서만 접속
+      - "127.0.0.1:${REBAL_DB_PORT:-5432}:5432"    # 이 컴퓨터에서만 접속 (개발용)
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -22,5 +53,71 @@ services:
       timeout: 3s
       retries: 20
 
+  api:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api
+      args:
+        REBAL_CODE_VERSION: ${REBAL_CODE_VERSION:-unknown}   # run 기록의 코드 버전. 예) REBAL_CODE_VERSION=$(git rev-parse HEAD)
+    image: rebal-api:local
+    <<: *hardening
+    command: ["api"]
+    environment: *app-env
+    volumes:
+      - rebal_home:/data
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      # 살아 있고 DB 에 연결되는지 (로그인 없이 {status, db} 만 답하는 경로)
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3).status == 200 else 1)"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    restart: unless-stopped
+
+  worker:
+    image: rebal-api:local   # api 가 만든 이미지를 같이 쓴다
+    pull_policy: never       # 인터넷에서 받으려 하지 않는다 (api 빌드 결과를 기다림)
+    <<: *hardening
+    command: ["worker"]
+    environment: *app-env
+    volumes:
+      - rebal_home:/data
+    depends_on:
+      api:
+        condition: service_healthy   # api 가 DB 구조를 최신으로 맞추고 데이터 폴더를 준비한 뒤에 시작
+    healthcheck:
+      # 워커가 DB 에 연결할 수 있는지 (프로세스가 죽으면 컨테이너가 멈추므로 그건 restart 가 맡는다)
+      test: ["CMD", "python", "-c", "import os,sqlalchemy as s; s.create_engine(os.environ['REBAL_DATABASE_URL']).connect().close()"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.web
+    image: rebal-web:local
+    <<: *hardening
+    read_only: true          # 파일 시스템 읽기 전용. nginx 가 쓰는 pid·임시 파일은 /tmp (메모리)
+    tmpfs:
+      - /tmp
+    ports:
+      - "127.0.0.1:8080:8080"   # 이 컴퓨터에서만. 포트를 바꾸면 REBAL_PUBLIC_ORIGINS 도 같이 바꾼다
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/app/"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
 volumes:
   pgdata:
+  rebal_home:

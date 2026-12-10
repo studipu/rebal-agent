@@ -1,6 +1,9 @@
 # 코드를 올릴 때마다(push, PR) 자동으로 검사한다.
-# 백엔드(SQLite·PostgreSQL)와 프론트(React, F5). 도커·E2E 는 F6·F7 에서 추가한다 (docs/fullstack_design.md 11장).
+# 백엔드(SQLite·PostgreSQL), 프론트(React, F5), 도커(compose 스모크, F6). E2E 는 F7 에서 추가한다 (docs/fullstack_design.md 11장).
 name: CI
+
+permissions:
+  contents: read   # 이 워크플로는 코드를 읽기만 한다
 
 on:
   push:
@@ -75,3 +78,26 @@ jobs:
         run: npm test
       - name: 빌드
         run: npm run build
+
+  docker:
+    name: docker (이미지 빌드 + compose 스모크)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SMOKE_PROJECT: rebal_ci
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: 이미지 빌드 (api·worker 공용, web)
+        env:
+          REBAL_CODE_VERSION: ${{ github.event.pull_request.head.sha || github.sha }}   # run 기록에 남는 코드 버전 (PR 이면 PR 의 커밋)
+        run: docker compose -p "$SMOKE_PROJECT" build
+      - name: 이미지 크기
+        run: docker image ls --format '{{.Repository}}:{{.Tag}}  {{.Size}}' | grep '^rebal-'
+      - name: 기동 → 스모크 확인 (로그인 없이 확인 가능한 범위)
+        run: SMOKE_NO_BUILD=1 bash scripts/compose_smoke.sh
+      - name: 실패하면 로그 출력
+        if: failure()
+        run: docker compose -p "$SMOKE_PROJECT" logs --no-color --tail 200
+      - name: 정리
+        if: always()
+        run: docker compose -p "$SMOKE_PROJECT" down -v --remove-orphans

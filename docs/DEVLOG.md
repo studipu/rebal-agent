@@ -44,6 +44,7 @@
 | 21 | F3: API v1 + 작업 워커 (QA 합류) | PR `f3-api-jobs` (`7b5aadf`) |
 | 22 | F4: MCP → API 클라이언트 | PR `f4-mcp-client` (`3367256`) |
 | 23 | F5: React 프론트 | PR `f5-react` (`8d61069`) |
+| 24 | F6: Docker Compose (DevOps 합류) | PR `f6-docker` (`1d92136`) |
 
 **주의: 1~10단계의 파일 경로는 11단계 이전 기준이다.** 11단계에서 폴더를 나눴으므로 지금 코드에서는 아래 위치에 있다.
 
@@ -669,6 +670,52 @@ uv run pytest -q
 - 빈 DB `alembic upgrade head` → `alembic check` 누락 없음 (이번 단계 DB 구조 변경 없음)
 - 실제 `state/rebal.db` 손대지 않음
 - 화면: 홍택이 빌드 결과를 샌드박스 서버 `/app/` 에서 열어 화면별 캡처(데스크톱·390px), CSP 위반 0, 콘솔 오류 0, 지금 화면과 나란히 비교
+
+### 24. F6: Docker Compose (DevOps 합류)
+
+**왜**: 설치 없이 `docker compose up` 한 번으로 시연할 수 있어야 하고, 워커가 웹 서버 밖의 독립 프로세스가 되어야 실제 운영 구조(API·워커·DB 분리)가 된다. 이번 단계부터 DevOps 담당 형록이 팀에 합류했다.
+
+**누가 무엇을**
+- 형록(DevOps): `docker/Dockerfile.api`(uv 설치 단계 → 실행 단계, 비루트 uid 10001), `docker/Dockerfile.web`(node 22 빌드 → nginx, 비루트), `docker/nginx.conf`, `docker/entrypoint.sh`, `docker/ensure_database.py`, `docker-compose.yml`(db·api·worker·web), `.dockerignore`, `scripts/compose_smoke.sh`(자동 점검 58개), CI `docker` job.
+- 석윤(백엔드): `--host`(컨테이너 밖에서는 루프백만), `REBAL_PUBLIC_ORIGINS`, `GET /healthz`, `python -m rebal.db bootstrap-home`, DB 가 늦게 떠도 다시 연결, `engine()` 동시 생성 잠금, `REBAL_CODE_VERSION`, 워커 시작 로그, `tests/test_container.py` 37개.
+- 홍택(프론트): nginx 아래 화면을 브라우저로 확인(CSP 위반 0, 글꼴 15개, 390px), 탭 아이콘 `favicon.svg`.
+- 원태(QA): `docs/test_plan.md` 11절 (위험 R50~R72 ↔ 어디서 잡나), 스모크 스크립트 검토, 수동 확인 M50~M56.
+- 경훈(리뷰): 아래 표.
+
+**구성**
+- 호스트에 열린 문은 web 의 `127.0.0.1:8080` 하나 (db 는 개발용으로 기존처럼 `127.0.0.1:5432`). api 는 내부망 전용.
+- nginx: `/app/` 정적 파일 + 서버와 **글자까지 같은** 보안 헤더 + gzip, `/api`·`/` 는 압축 없이 api 로 (Host 그대로, XFF 는 `$remote_addr` 로 덮어씀), SSE 경로는 버퍼링 끔.
+- 시연 DB 는 기존 pgdata 안의 별도 데이터베이스 `rebal_demo`, 데이터는 볼륨 `rebal_home`. 실제 `state/` 는 마운트하지 않는다.
+- `.env` 에서는 4개 값만 골라 넘김 (`env_file` 안 씀 — 에이전트 토큰이 서버 컨테이너에 들어가지 않게).
+- 시연 계정은 자동으로 만들지 않는다 (사람 전용 규칙). README 에 사람이 칠 한 줄만.
+- 권한 줄이기: api·worker·web 에 `no-new-privileges`, `cap_drop: ALL`, web 은 읽기 전용 + `/tmp` tmpfs. 베이스 이미지는 태그 + 다이제스트 고정. CI `permissions: contents: read`.
+
+**문제와 해결**
+- 컨테이너 안 헬스 체크가 Host `api` 로 오면 Host 검사에 걸림 → `/healthz` 를 예외로 두지 않고(DNS rebinding 구멍이 됨) 컨테이너 **안에서** `127.0.0.1:8000` 으로 부름.
+- 첫 연결 때 DB 가 아직 안 떠 있으면 반쯤 만든 엔진이 남아 계속 깨지던 버그 → 스키마 적용이 성공한 뒤에만 엔진을 기억.
+- 이미지엔 `.git` 이 없어 run 기록의 코드 버전이 "unknown" → 빌드 인자 `REBAL_CODE_VERSION`.
+- 원태 검토: 스모크 확인 몇 개가 **명령 자체가 실패하면 "통과"**로 나오던 문제(비루트·포트·압축 확인), 부분 일치 헤더 비교 → "기대한 값이 정확히 나왔다"를 보도록 전부 고침. bind 마운트 없음·`rebal_demo`·db 127.0.0.1 확인 추가.
+
+**리뷰 (경훈)**: 보안 경계 설계 양호, 사람 전용 규칙 위반 없음. 반드시 2건.
+
+| 지적 | 심각도 | 결과 |
+|---|---|---|
+| `.dockerignore` 가 맨 위 폴더에만 걸려 하위 폴더의 도구 기록(`rebal/rebalancing/.omc`)이 api 이미지에, `frontend/.omc` 가 빌드 단계에 들어감 | 반드시 | `**/` 패턴 + 스모크에 이미지 안 숨김 파일 0개 확인 |
+| `test_plan.md` 11절이 이미 고친 것을 빈 곳으로 기록 | 반드시 | 원태가 이력 칸과 함께 현행화 |
+| `engine()` 잠금 없음 (첫 요청 동시 도착 시 엔진 둘·TypeError 틈) | 좋음 | RLock + (주소·엔진·세션) 한 벌 + 8스레드 시험 |
+| 컨테이너 밖 `--host 0.0.0.0` 이면 LAN 에 열림 | 좋음 | `REBAL_IN_CONTAINER=1` 없으면 루프백 아닌 주소 거절 (종료 2) |
+| CI 권한 블록 없음 / 이미지 태그만 / 컨테이너 권한 | 좋음 | 모두 반영 (위 "권한 줄이기") |
+| nginx XFF 가 브라우저 값을 이어 붙임 | 좋음 | `$remote_addr` 로 덮어씀 |
+| 설계 문서 "시드가 시연 계정을 만든다" | 좋음 | 사람이 seed-demo 로 고침 |
+
+**확인** (리드가 혼자, 모든 반영 후):
+- `uvx ruff check .` 통과, `export_openapi.py --check` 같음
+- `uv run pytest -q` → SQLite **495 passed, 1 skipped**, PostgreSQL(전용 DB) **496 passed**
+- `cd frontend && npm run gen:api` 차이 없음, typecheck 오류 0, Vitest **56 passed**, 빌드 성공
+- `REBAL_CODE_VERSION=$(git rev-parse HEAD) SMOKE_PROJECT=rebal_leadcheck bash scripts/compose_smoke.sh --down` → 빈 볼륨에서 빌드·기동·확인·정리 **통과 58, 실패 0**. 정리 후 남은 컨테이너는 사용자의 기존 db 하나
+- 이번 단계 DB 구조 변경 없음 (마이그레이션 없음). 실제 `state/rebal.db` 손대지 않음
+
+**남은 것**: 로그인한 뒤의 흐름(실행 → SSE 진행 → 결재 → 내려받기)과 Claude Code 를 8080 에 붙이기는 시연 계정이 필요해 사람이 확인 (test_plan M50~M56) → 자동화는 F7(Playwright). CI 의 docker job 은 이번 PR 에서 처음 실제로 돈다.
 
 ### 남은 확인 / 다음 할 일
 - [x] DART 실데이터 확인 (14단계). 남은 것: 유상증자·전환사채 **구조화 API 실제 응답**은 이번 기간에 해당 공시가 없어 아직 못 봄 (콤마·'-' 형식).

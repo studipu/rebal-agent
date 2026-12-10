@@ -1,0 +1,59 @@
+# api·worker 공용 이미지 (F6). 같은 이미지를 명령만 바꿔 두 서비스로 쓴다 (docker-compose.yml).
+#
+#   빌드 단계: uv 로 lock 파일(uv.lock) 그대로 패키지를 /opt/venv 에 설치
+#   실행 단계: 설치 결과와 코드만 복사 (uv·빌드 캐시는 들어가지 않음), 비루트 사용자(rebal, uid 10001)로 실행
+#
+# 비밀값(.env)·사용자 데이터(state/, outputs/, outbox/)는 이미지에 넣지 않는다 (.dockerignore 와 아래 COPY 목록).
+# 데이터·산출 파일은 실행 때 볼륨(/data = REBAL_HOME)에 생긴다.
+
+# 베이스 이미지는 태그 + 다이제스트로 고정 (같은 태그가 나중에 다른 내용으로 바뀌어도 같은 이미지로 빌드).
+# 올릴 때: docker buildx imagetools inspect python:3.12-slim 의 Digest 로 바꾼다. (2026-12-10 기준, 여러 CPU 공용 목록)
+ARG PYTHON_IMAGE=python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+
+# ---------------- 빌드 단계 ----------------
+FROM ${PYTHON_IMAGE} AS build
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
+    UV_PYTHON=/usr/local/bin/python3.12 \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy
+RUN pip install --no-cache-dir uv==0.10.9
+WORKDIR /app
+# 1) 패키지만 먼저 (코드가 바뀌어도 이 층은 캐시로 재사용)
+COPY pyproject.toml uv.lock ./
+RUN uv sync --locked --no-dev --no-install-project
+# 2) 코드·기본 설정(config/)·가상 데이터 생성기(scripts/make_data.py — bootstrap-home 이 씀). 경로 계산(rebal/core/paths.py 의 PACKAGE_ROOT)이 저장소 구조를 가정하므로 /app 아래에 같은 모양으로 둔다
+#    (alembic.ini·migrations 를 PACKAGE_ROOT 기준으로 찾음). 프로젝트는 /app 을 가리키는 editable 설치.
+COPY alembic.ini ./
+COPY migrations ./migrations
+COPY rebal ./rebal
+COPY rebal_mcp ./rebal_mcp
+COPY config ./config
+COPY scripts/make_data.py ./scripts/make_data.py
+COPY --chmod=755 docker/entrypoint.sh ./docker/entrypoint.sh
+COPY docker/ensure_database.py ./docker/ensure_database.py
+RUN uv sync --locked --no-dev
+
+# ---------------- 실행 단계 ----------------
+FROM ${PYTHON_IMAGE}
+ENV PATH=/opt/venv/bin:$PATH \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    REBAL_HOME=/data \
+    REBAL_IN_CONTAINER=1 \
+    TZ=Asia/Seoul
+RUN useradd --system --uid 10001 --user-group --home-dir /nonexistent --shell /usr/sbin/nologin rebal \
+    && mkdir -p /data && chown rebal:rebal /data
+COPY --from=build /opt/venv /opt/venv
+COPY --from=build /app /app
+WORKDIR /app
+# 어떤 코드로 계산했는지 run 기록에 남길 커밋 해시 (이미지에는 .git 이 없다). 바뀌어도 위 층의 캐시는 그대로 쓰도록 맨 뒤에 둔다.
+#   REBAL_CODE_VERSION=$(git rev-parse HEAD) docker compose up -d --build
+ARG REBAL_CODE_VERSION=unknown
+ENV REBAL_CODE_VERSION=${REBAL_CODE_VERSION}
+USER rebal
+# /data 는 named volume. 처음 붙을 때 이 폴더의 소유자(rebal)를 그대로 물려받는다.
+VOLUME ["/data"]
+EXPOSE 8000
+ENTRYPOINT ["/app/docker/entrypoint.sh"]
+CMD ["api"]

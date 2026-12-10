@@ -70,7 +70,14 @@ def sha256_file(path: Path) -> str:
 
 @lru_cache(maxsize=1)
 def code_version() -> str:
-    """현재 git commit (없으면 'uncommitted'). run.json에 기록해 어떤 코드로 계산했는지 남긴다."""
+    """현재 git commit (없으면 'uncommitted'). run.json에 기록해 어떤 코드로 계산했는지 남긴다.
+
+    REBAL_CODE_VERSION 이 있으면 그 값을 쓴다 (F6: .git 이 없는 Docker 이미지에 빌드 때 커밋 해시를 넣는다).
+    DB 칸(runs.code_version)이 40자라 앞 40자만 쓴다.
+    """
+    env = os.environ.get("REBAL_CODE_VERSION", "").strip()
+    if env:
+        return env[:40]
     head = PACKAGE_ROOT / ".git" / "HEAD"
     try:
         ref = head.read_text().strip()
