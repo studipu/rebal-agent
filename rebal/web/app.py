@@ -9,6 +9,10 @@
 
 보안 경계
 - 127.0.0.1 에만 연다 (같은 컴퓨터에서만 접속). Host 헤더도 허용 목록만 받는다 (DNS rebinding 방어).
+  Docker(F6)에서는 --host 0.0.0.0 으로 컨테이너 내부망에만 열고, 호스트에는 nginx(127.0.0.1:8080)만 연다.
+  nginx 는 Host 를 그대로 넘기고(127.0.0.1/localhost), Origin 허용 목록은 REBAL_PUBLIC_ORIGINS 로 공개 주소를 준다.
+- /healthz 는 로그인 없이 {status, db} 만 답한다 (내부 정보·오류 내용 없음). Host 검사는 똑같이 받는다:
+  컨테이너 헬스 체크는 같은 컨테이너 안에서 http://127.0.0.1:8000/healthz 로 부른다.
 - 로그인·CSRF·Origin 검사는 rebal/api/deps.py, 권한은 업무 함수(auth.policy)가 검사한다.
 - 파일 내려받기는 등록된 산출 파일(artifacts)만 허용한다.
 - /app/ 은 dist 폴더 안의 파일만 낸다 (경로 조작·심볼릭 링크로 밖의 파일이 나가지 않게, 숨김 파일 제외).
@@ -26,7 +30,7 @@ import os
 from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -123,6 +127,25 @@ app.add_middleware(LegacyScreenHeaders)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)  # 나중에 붙인 것이 바깥: Host 검사가 먼저
 api_errors.install(app)
 app.include_router(v1_router)
+
+
+@app.get("/healthz", include_in_schema=False)
+def healthz():
+    """살아 있는지 + DB 에 연결되는지. 로그인 없이 부르므로 내부 정보(DB 주소·오류 내용·버전)는 내지 않는다."""
+    import logging
+
+    from sqlalchemy import text
+
+    from ..db import session
+
+    headers = {"Cache-Control": "no-store"}
+    try:
+        with session.engine().connect() as c:
+            c.execute(text("SELECT 1"))
+    except Exception:  # noqa: BLE001 — 어떤 오류든 "DB 안 됨"으로만 답하고, 내용은 서버 기록에만 남긴다
+        logging.getLogger(__name__).warning("healthz: DB 연결 실패", exc_info=True)
+        return JSONResponse({"status": "error", "db": "error"}, status_code=503, headers=headers)
+    return JSONResponse({"status": "ok", "db": "ok"}, headers=headers)
 
 
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)

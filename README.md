@@ -105,6 +105,38 @@ uv run python -m rebal.web                        # → /app/ 에서 새 화면,
 - API 는 `/api/v1` (명세: `/api/v1/openapi.json`). 에이전트용 토큰은 작성자·승인자가 자기 이름으로 발급한다 (`POST /api/v1/tokens`, 원문은 한 번만 보임).
 - F3 이전에 만든 run 의 파일을 내려받으려면 한 번: `uv run python -m rebal.db backfill-artifacts` (승인 뒤 바뀐 파일은 등록하지 않는다).
 
+### Docker 로 한 번에 실행 (시연 인스턴스, F6)
+
+로컬 개발과 따로 떨어진 시연용 묶음이다. 실제 작업 폴더(`state/`, `state/rebal.db`)는 쓰지 않고, 데이터는 Docker 볼륨(`rebal_home`, DB 는 pgdata 안의 `rebal_demo`)에 새로 생긴다. 모든 데이터는 가상이다.
+
+```bash
+REBAL_CODE_VERSION=$(git rev-parse HEAD) docker compose up -d --build   # 처음엔 빌드로 몇 분
+```
+→ `http://127.0.0.1:8080/app/` (이 컴퓨터에서만). `REBAL_CODE_VERSION` 을 빼면 run 기록의 코드 버전이 "unknown" 이 된다. 상태 `docker compose ps`, 로그 `docker compose logs -f api worker`.
+
+| 서비스 | 하는 일 |
+|---|---|
+| `db` | PostgreSQL 17 (개발용 DB 와 같은 컨테이너, 시연은 `rebal_demo` 데이터베이스) |
+| `api` | 시작 때 DB 구조를 최신으로(`alembic upgrade head`), 가상 데이터 준비(`python -m rebal.db bootstrap-home`), 서버. 호스트에 포트를 열지 않음 |
+| `worker` | 작업 처리 + 평일 07:30 브리핑 예약 |
+| `web` | nginx: React 화면(`/app/`, 보안 헤더·gzip) + `/api`·`/` 를 api 로 전달. `127.0.0.1:8080` 만 열림 |
+
+- `.env` 에서는 `DART_API_KEY`, `ANTHROPIC_API_KEY`, `REBAL_LLM_MODEL`, `REBAL_LLM_DISABLED` 만 컨테이너로 넘어간다 (`REBAL_AGENT_TOKEN` 등 다른 값은 안 넘어감). 키가 없어도 가상 데이터 리밸런싱은 동작한다.
+- **시연 계정은 사람이 직접, 처음 한 번** (compose 는 계정을 자동으로 만들지 않는다): `docker compose run --rm api python -m rebal.auth seed-demo`. 비밀번호는 화면에 나오지 않고 볼륨 안 `/data/state/demo_credentials.txt` 에만 적힌다 (확인: `docker compose run --rm api cat /data/state/demo_credentials.txt`).
+- Claude Code(MCP) 를 시연 인스턴스에 붙이려면 `.env` 에 `REBAL_API_URL=http://127.0.0.1:8080` 과, `8080/app/` 의 "내 에이전트 토큰"에서 발급한 `REBAL_AGENT_TOKEN`. (8765 로컬 서버에서 발급한 토큰은 DB 가 달라 쓸 수 없다.)
+- 멈춤: `docker compose down` (데이터는 남음). 시연 데이터만 지우기: `docker compose down && docker volume rm fund_rebalancing_rebal_home` (DB 까지 비우려면 `docker compose up -d db && docker compose exec db dropdb -U rebal rebal_demo` — db 가 떠 있어야 한다).
+- ⚠ `docker compose down -v` 는 **개발용 pgdata(개발 DB `rebal` 과 개인 시험 DB 들)까지 지운다.**
+- 개발할 때는 지금처럼 `docker compose up -d db` 만 띄우고 앱은 로컬(`uv run ...`).
+- 자동 점검: `bash scripts/compose_smoke.sh --down` (따로 떨어진 프로젝트로 빌드·기동·50개 확인·정리. 로그인이 필요한 확인은 하지 않음). CI 의 `docker` job 이 같은 스크립트를 돌린다.
+
+| 문제 | 해결 |
+|---|---|
+| 8080 이 이미 사용 중 | 다른 프로그램을 끈다. 포트를 바꾸려면 compose 의 web 포트와 `REBAL_PUBLIC_ORIGINS` 를 함께 (안 그러면 로그인 등이 403) |
+| 5432 가 이미 사용 중 | `.env` 에 `REBAL_DB_PORT=55432` |
+| 화면에서 400 | 주소를 `http://127.0.0.1:8080` 또는 `http://localhost:8080` 으로 (다른 이름은 막음) |
+| api 가 healthy 가 안 됨 | `docker compose logs api` (DB 연결·마이그레이션 오류) |
+| 진행 표시가 안 움직임 | `docker compose ps` 로 worker 가 healthy 인지 |
+
 ### Claude Code에서
 
 프로젝트 루트에서 Claude Code를 열면 `.mcp.json`으로 `rebal` MCP 서버(도구 12개)가 등록됩니다.

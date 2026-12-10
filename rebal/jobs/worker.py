@@ -15,6 +15,7 @@ import socket
 import threading
 from datetime import datetime
 
+from ..core import paths
 from . import pipeline, queue, schedule
 
 log = logging.getLogger("rebal.jobs")
@@ -79,6 +80,18 @@ def run_job(job_id: int, worker_id: str | None = None, timeout: float = 900.0, p
         time.sleep(poll)
 
 
+def db_kind() -> str:
+    """시작 기록용 DB 종류(postgresql / sqlite)만. 주소·사용자·비밀번호는 내지 않는다. DB 에 연결하지 않는다."""
+    from sqlalchemy.engine import make_url
+
+    from ..db.session import database_url
+
+    try:
+        return make_url(database_url()).get_backend_name()
+    except Exception:  # noqa: BLE001 — 주소 형식이 이상해도 기록 한 줄 때문에 워커가 멈추지 않게
+        return "unknown"
+
+
 def serve(worker_id: str | None = None, poll: float = 1.0, with_schedule: bool = True,
           stop: threading.Event | None = None, once: bool = False) -> int:
     """워커 반복. 할 일이 없으면 poll 초 쉬었다 다시 본다. 처리한 작업 수를 돌려준다.
@@ -87,6 +100,8 @@ def serve(worker_id: str | None = None, poll: float = 1.0, with_schedule: bool =
     """
     stop = stop or threading.Event()
     worker_id = worker_id or default_worker_id()
+    log.info("워커 시작: id=%s 예약=%s DB=%s 코드=%s", worker_id, "켜짐" if with_schedule else "꺼짐",
+             db_kind(), paths.code_version())
     n = 0
     while not stop.is_set():
         try:

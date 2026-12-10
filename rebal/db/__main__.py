@@ -4,6 +4,7 @@
     uv run python -m rebal.db import-files   F1 이전 파일 기록(run.json·approval.json·audit.jsonl)을 DB 로 옮김
     uv run python -m rebal.db backfill-artifacts  F3 이전 run 의 산출 파일을 내려받기 목록(artifacts)에 올림
     uv run python -m rebal.db reset --yes    모든 업무 데이터 삭제 (시연 초기화). 테이블 구조는 남김
+    uv run python -m rebal.db bootstrap-home REBAL_HOME(빈 볼륨)에 config·가상 데이터 준비. DB·계정은 건드리지 않음 (F6)
 
 테이블 구조 변경은 Alembic:  uv run alembic upgrade head / uv run alembic downgrade -1
 """
@@ -66,11 +67,20 @@ def main(argv=None) -> int:
     sub.add_parser("status")
     sub.add_parser("import-files")
     sub.add_parser("backfill-artifacts")
+    sub.add_parser("bootstrap-home", help="REBAL_HOME 에 config·가상 데이터 준비 (계정은 만들지 않음)")
     r = sub.add_parser("reset")
     r.add_argument("--yes", action="store_true", help="정말 지운다")
     a = ap.parse_args(argv)
 
-    if a.cmd == "status":
+    if a.cmd == "bootstrap-home":  # DB 에 연결하지 않는다 (파일만)
+        from ..core.bootstrap import bootstrap_home
+
+        try:
+            print(json.dumps(bootstrap_home(), ensure_ascii=False, indent=2))
+        except RuntimeError as e:
+            print(str(e), file=sys.stderr)
+            return 1
+    elif a.cmd == "status":
         eng = engine()
         with eng.connect() as c:
             counts = {t.name: c.execute(select(func.count()).select_from(t)).scalar() for t in Base.metadata.sorted_tables}

@@ -121,6 +121,13 @@
 | **CSP** | 화면이 쓸 수 있는 스크립트·글꼴·접속 출처를 브라우저에 알려 주는 보안 헤더 | 출입 허가 명단 | `/app` 응답 헤더 |
 | **XSS** | 남이 넣은 글자가 화면에서 스크립트로 실행되는 공격 | 서류에 숨겨 둔 지시문 | `lib/Briefing.tsx` 가 막음 |
 | **E2E 테스트** | 실제 브라우저로 사용자처럼 처음부터 끝까지 눌러 보는 테스트 | 모의 고객 | Playwright |
+| **이미지 / 컨테이너** | 실행 준비가 끝난 읽기 전용 틀 / 그 틀로 띄운 실행 중인 하나 | 붕어빵 틀 / 붕어빵 | `rebal-api:local` 로 api·worker 두 컨테이너 |
+| **Docker Compose** | 여러 컨테이너의 구성(포트·볼륨·순서)을 파일 하나로 적고 한 번에 띄우기 | 행사 진행표 | `docker-compose.yml` |
+| **볼륨** | 컨테이너를 지워도 남는 데이터 저장소 | 사물함 | `pgdata`, `rebal_home` |
+| **리버스 프록시** | 바깥 요청을 받아 안쪽 서버로 전달하는 문지기 | 안내 데스크 | nginx (`web`) |
+| **헬스 체크** | "살아서 일할 수 있나"를 주기적으로 묻는 확인 | 출근 확인 | `/healthz`, compose `healthcheck` |
+| **비루트 실행** | 컨테이너 안 프로그램을 관리자(root)가 아닌 일반 사용자로 | 손님용 출입증 | uid 10001 |
+| **스모크 테스트** | 띄운 뒤 핵심만 빠르게 확인하는 점검 (전원 넣고 연기 안 나는지) | 개점 전 점검표 | `scripts/compose_smoke.sh` |
 
 ---
 
@@ -714,9 +721,105 @@ uv run python scripts/export_openapi.py && (cd frontend && npm run gen:api)
 - 실제 브라우저로 사람처럼 눌러 보는 E2E 시험(Playwright) → F7.
 - 한 컨테이너에서 빌드·서빙 (`npm run build` 를 Docker 이미지 안에서) → F6.
 
-### F6. Docker Compose — *예정*
-- 배우는 것: 이미지·컨테이너, 서비스 간 네트워크, 볼륨, 환경 변수로 비밀값 주입.
-- 확인 질문 예: "내 컴퓨터에선 되는데"를 Docker 가 어떻게 줄이나?
+### F6. Docker Compose — *완료 (DEVLOG 24단계, 브랜치 `f6-docker`)*
+
+**한 문장 요약**: 서버·워커·DB·화면을 **컨테이너 4개**로 나눠 `docker compose up` 한 번에 띄우고, 지금 서버의 보안 규칙(주소 검사·보안 헤더·압축 범위)을 문지기(nginx) 뒤에서도 똑같이 지키게 했다. 자동 점검 50개가 그걸 확인한다.
+
+**전과 후**
+
+| | F5 까지 | F6 |
+|---|---|---|
+| 실행 | 파이썬·node 설치 → `npm run build` → `python -m rebal.web` | Docker 만 있으면 `docker compose up -d --build` |
+| 프로세스 | 웹 서버 하나 안에 워커 스레드 | `api`·`worker` 가 다른 컨테이너 (같은 이미지, 다른 명령) |
+| 화면 파일 | 파이썬 서버가 `/app/` 서빙 | nginx 가 서빙 (빌드도 이미지 안에서) |
+| DB | 기본 SQLite 파일 | PostgreSQL (`rebal_demo`) |
+| 데이터 폴더 | 저장소의 `state/`·`outputs/` | Docker 볼륨 `rebal_home` (`/data`) — 실제 폴더와 분리 |
+| 비밀값 | `.env` 를 프로그램이 직접 읽음 | compose 가 `.env` 에서 필요한 4개만 골라 넘김 |
+| 코드 버전 기록 | `.git` 에서 읽음 | 이미지엔 `.git` 이 없어 빌드 때 `REBAL_CODE_VERSION` 으로 넣음 |
+
+**요청 하나가 지나가는 길**
+```
+브라우저 → http://127.0.0.1:8080/api/v1/runs   (호스트에 열린 문은 8080 하나)
+   │
+   ▼  web 컨테이너 (nginx, 비루트)
+   │   Host 가 127.0.0.1/localhost 가 아니면 400 (1차)
+   │   /app/  → 이미지 안의 빌드 파일 + 보안 헤더 + gzip
+   │   /api/  → 압축 없이 api:8000 으로, Host 를 그대로 넘김
+   │   /events → 버퍼링 끄고(SSE) 최대 660초 기다림
+   ▼  compose 내부망 (밖에서는 안 보임)
+api 컨테이너 (uvicorn 0.0.0.0:8000, 비루트 uid 10001)
+   │   Host 검사(2차) · Origin 이 http://127.0.0.1:8080 인지 (REBAL_PUBLIC_ORIGINS) · 로그인
+   │   작업은 jobs 표에 넣기만
+   ▼
+db 컨테이너 (PostgreSQL)  ◀── worker 컨테이너가 SKIP LOCKED 로 꺼내 실행
+                                 산출 파일은 api 와 같은 볼륨 /data 에
+```
+
+**켜지는 순서**
+```
+db (pg_isready 로 healthy)
+ └▶ api: ensure_database(rebal_demo 없으면 만듦) → alembic upgrade head → bootstrap-home(설정·가상 데이터, 계정 X) → 서버
+       (healthy = 컨테이너 안에서 127.0.0.1:8000/healthz 가 200)
+     ├▶ worker: python -m rebal.jobs worker   ("워커 시작: … 예약=켜짐" 로그)
+     └▶ web: nginx
+```
+api 가 준비를 끝낸 뒤에 worker 를 띄우는 이유: 두 컨테이너가 동시에 데이터를 만들거나 DB 구조를 바꾸지 않게.
+
+**지도 (읽는 순서)**
+1. `docker-compose.yml` — 서비스 4개, 포트, 볼륨, 넘기는 환경 변수, 켜지는 순서(`depends_on` + healthcheck). 맨 위 경고 문구.
+2. `docker/Dockerfile.api` — 두 단계 빌드: 설치 단계(uv)와 실행 단계(설치 결과·코드만, 비루트).
+3. `docker/entrypoint.sh` — `api` / `worker` / 그 밖의 명령을 어떻게 시작하나.
+4. `docker/Dockerfile.web` + `docker/nginx.conf` — node 로 빌드 → nginx. 헤더·gzip·SPA fallback·프록시.
+5. `.dockerignore` — 이미지에 들어가면 안 되는 것(`.env`, `state/`, 산출물, `.git`, 개인 문서).
+6. `rebal/core/bootstrap.py`, `rebal/web/app.py` 의 `/healthz`, `rebal/api/deps.py` 의 `allowed_origins()` — 앱이 컨테이너를 위해 바뀐 곳.
+7. `scripts/compose_smoke.sh` — 띄운 뒤 무엇을 확인하나 (아래 "망가뜨려 보기"에 쓰기 좋음).
+
+**직접 해 보기**
+```bash
+REBAL_CODE_VERSION=$(git rev-parse HEAD) docker compose up -d --build
+docker compose ps                         # 4개 모두 running / healthy
+docker compose logs worker | head         # "워커 시작: … 예약=켜짐 DB=postgresql 코드=…"
+curl -sI http://127.0.0.1:8080/app/ | grep -i content-security   # 보안 헤더
+curl -s -H 'Host: evil.example' -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/   # 400
+docker compose exec api id                # uid=10001 (root 아님)
+docker compose down                       # 멈춤 (데이터는 볼륨에 남음)
+
+bash scripts/compose_smoke.sh --down      # 따로 떨어진 프로젝트로 50개 확인 후 정리
+```
+시연 계정은 사람이 직접 한 번: README 의 Docker 절 참고.
+
+**망가뜨려 보기** (꼭 되돌리기, `git checkout -- <파일>`)
+- `docker-compose.yml` 에서 api 의 `REBAL_PUBLIC_ORIGINS` 를 지우고 다시 up → 화면 로그인이 403. 서버는 "공개 주소가 어디인지" 모르면 쓰기 요청을 받지 않는다.
+- `docker/nginx.conf` 에서 `proxy_set_header Host $host;` 를 `api:8000` 으로 바꾸기 → 모든 API 가 400 (api 의 Host 검사).
+- `nginx.conf` 의 CSP 값을 한 글자 바꾸고 스모크 → 헤더 비교가 실패 (서버의 `APP_SECURITY_HEADERS` 와 정확히 같아야 함).
+- `.dockerignore` 에서 `state/` 줄을 지우고 스모크 → "이미지 안에 state 없음" 확인이 실패.
+
+**스스로 확인 질문**
+- Q. "내 컴퓨터에선 되는데"를 Docker 가 어떻게 줄이나?
+  A. 파이썬·node 버전, 설치된 패키지, 폴더 구조까지 이미지에 고정해 넣는다. 다른 컴퓨터도 같은 이미지를 실행하니 "설치가 달라서" 생기는 차이가 없어진다. CI 도 같은 이미지를 빌드해 같은 점검을 돌린다.
+- Q. 이미지와 컨테이너는 무엇이 다른가?
+  A. 이미지는 실행 준비가 끝난 "틀"(읽기 전용), 컨테이너는 그 틀로 띄운 실행 중인 하나. api 와 worker 는 같은 이미지로 명령만 다르게 띄운 두 컨테이너다.
+- Q. 컨테이너를 지워도 데이터가 남는 이유는?
+  A. 데이터는 컨테이너 안이 아니라 볼륨(`pgdata`, `rebal_home`)에 둔다. `down` 은 컨테이너만, `down -v` 는 볼륨까지 지운다 — 그래서 `-v` 는 개발 DB 까지 날린다는 경고를 붙였다.
+- Q. 비밀값을 이미지에 넣으면 안 되는 이유와, 이번에 어떻게 막았나?
+  A. 이미지는 복사·공유되고 층마다 파일이 남아 나중에 지워도 꺼낼 수 있다. `.dockerignore` 로 `.env` 를 빌드에서 빼고, 실행할 때 compose 가 `.env` 에서 필요한 4개만 환경 변수로 넘긴다 (`env_file` 로 전부 넘기지 않음 — 에이전트 토큰이 서버 컨테이너에 들어갈 이유가 없다). 스모크가 이미지 안에 `.env` 가 없는지 확인한다.
+- Q. api 를 0.0.0.0 으로 열었는데 위험하지 않나?
+  A. 0.0.0.0 은 "컨테이너의 모든 네트워크에서 받기". 호스트에는 api 포트를 열지 않았으니 닿는 건 compose 내부망(nginx 등)뿐이다. 그래도 Host·Origin 검사와 로그인은 그대로 하고, 밖으로 열린 문은 `127.0.0.1:8080` 하나다.
+- Q. 프록시 뒤에서 Host·Origin 검사가 왜 어긋날 수 있나?
+  A. 브라우저는 `127.0.0.1:8080` 을 보지만 api 는 `api:8000` 으로 요청을 받는다. nginx 가 브라우저의 Host 를 그대로 넘기고, api 는 "공개 주소는 8080" 이라는 설정(`REBAL_PUBLIC_ORIGINS`)으로 Origin 을 비교해야 맞는다.
+- Q. 헬스 체크(`/healthz`)를 주소 검사의 예외로 두지 않은 이유는?
+  A. 예외 하나가 DNS rebinding 방어의 구멍이 된다. 대신 컨테이너 **안에서** `127.0.0.1:8000` 으로 부르면 검사를 통과하니 예외가 필요 없다. 응답도 `{status, db}` 뿐이다.
+- Q. 컨테이너를 root 로 돌리지 않는 이유는?
+  A. 앱에 구멍이 생겨도 공격자가 컨테이너 안에서 할 수 있는 일이 줄어든다. api·worker 는 uid 10001, nginx 도 nginx 사용자로 돌고 스모크가 확인한다.
+- Q. DB 가 늦게 뜨면 어떻게 되나?
+  A. compose 가 db healthy 를 기다린 뒤 api 를 띄우고, 그래도 첫 연결이 실패하면 앱이 반쯤 만든 연결을 버리고 다음에 처음부터 다시 연결한다 (석윤이 이번에 고친 버그).
+- Q. 자동 점검이 "통과"라고 해도 믿을 수 있나?
+  A. 원태 검토에서 명령 자체가 실패하면 결과가 비어 "통과"로 나오는 확인들이 발견됐다. 그래서 "나쁜 것이 없다"가 아니라 "기대한 값이 정확히 나왔다"를 보도록 모두 고쳤다. 점검도 점검이 필요하다.
+
+**이번 단계에서 하지 않은 것 (다음 단계로)**
+- 로그인한 뒤의 흐름(실행 → 진행 표시 → 결재 → 내려받기)을 컨테이너에서 자동으로 확인 → F7 E2E (Playwright). 지금은 사람이 수동 확인 (`docs/test_plan.md` M50~M56).
+- 지금 화면(`/`) 삭제와 외부 글꼴 정리 → F8.
+- 이미지 digest 고정, CI 빌드 캐시 → 필요해지면.
 
 ### F7. CI + E2E — *예정*
 - 배우는 것: GitHub Actions, 테스트용 DB 컨테이너, Playwright 로 사용자 시나리오 자동화.

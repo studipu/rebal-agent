@@ -365,3 +365,98 @@ M21~M23 은 F7 의 E2E 로는 옮기지 않는다 (실제 Claude 호출이 필�
 - 의견 (석윤, 낮음): 토큰 발급 응답(`POST /api/v1/tokens`)과 API 응답 전반에 `Cache-Control: no-store` 가 없다 (코드 검색 기준). 브라우저는 보통 POST 응답을 저장하지 않지만,
   원문이 담긴 응답에는 `no-store` 를 명시하는 편이 안전하다 (R30). 수동 확인 M30·M31 로 실제 동작을 본다.
 - 의견 (홍택, 낮음): 시험의 가짜 서버 응답에 타입을 붙이면 API 변경을 시험 단계에서도 잡는다 (10-3 한계).
+
+## 11. F6 — Docker Compose 시연 인스턴스 (브랜치 `f6-docker`)
+
+대상: `docker/`(Dockerfile.api·Dockerfile.web·nginx.conf·entrypoint.sh·ensure_database.py), `docker-compose.yml`(db·api·worker·web),
+`.dockerignore`, `scripts/compose_smoke.sh`, CI(`docker` 작업·워크플로 권한), `tests/test_container.py`, `rebal/db/session.py`, `rebal/web/__main__.py`, README Docker 절.
+원태는 컨테이너를 띄우지 않고 파일만 읽어서 검토했다 (홍택·리드가 8080 을 쓰는 중). 스모크 결과는 리드가 알려 준 값(58/58 통과).
+`tests/test_container.py` 는 컨테이너 없이 돌려 **37 통과** (1차 18 → 최종 37).
+
+표기: **스모크 N** = `compose_smoke.sh` 의 N번 절, **TC** = `tests/test_container.py`, **CI** = `docker` 작업(빌드 → 스모크 → 실패 시 로그 → `down -v`).
+판정: ✅ 잡음, ⚠ 잡지만 약함(남은 것 적음), ❌ 자동으로 잡는 곳 없음. 이력의 ⏳ = 2차 때 "진행 중"이던 것.
+**이력** 칸: "1차" = 원태 1차 검토, "2차" = 경훈 리뷰 뒤 재검토, "F6 반영" = 같은 F6 안에서 고쳐진 것 (최종 재검토에서 코드로 확인).
+
+### 11-1. 위험 → 어디서 잡는가 (최종)
+
+| # | 위험 | 잡는 곳 (최종 코드) | 판정 | 이력 |
+|---|------|---------------------|------|------|
+| R50 | 비밀값(.env)이 **이미지**에 들어감 | `.dockerignore`(`**/.env`·`**/.env.*`), Dockerfile.api 는 필요한 것만 COPY. 스모크 9 "rebal-api 이미지: .env·state·outputs·outbox·data·.git·tests 없음"(+ 이미지 전체 `find -name .env`), "rebal-web 이미지: 화면 파일 있음, .env·소스맵·node_modules 없음". CI 가 매 PR 실행 | ✅ | 1차 ✅. 하위 폴더 패턴은 R65 에서 F6 반영 |
+| R51 | 비밀값이 **컨테이너 실행 환경·로그**로 샘 | compose 가 `env_file` 없이 4개 키만 `${...}` 로 넘김 (README 에 목록). TC `test_worker_start_log_has_kind_not_secrets`, `test_worker_start_log_line_printed_by_cli_without_password`, `test_healthz_db_down_is_503_without_details`. 스모크는 빈 임시 env 파일로 돌아 실제 `.env` 를 쓰지 않음 | ⚠ | 1차부터 그대로 — compose 에 `env_file:`·다른 키가 다시 생기는 것을 막는 자동 확인 없음 (`docker compose config` 의 환경 변수 이름 비교면 닫힘). F7 이후 과제로 남김 |
+| R52 | 실제 사용자 폴더 `state/` 가 마운트됨 | 스모크 8 "api 마운트 = 볼륨 /data 하나 (bind 마운트 없음)", "worker 마운트 = …", "web 마운트 없음" (inspect 실패 시 실패). TC `test_bootstrap_home_fills_empty_volume` | ✅ | 1차 ❌ → **F6 반영** |
+| R53 | 시연이 개발용 DB(`rebal`)를 씀 | 스모크 6 "api 가 실제로 쓰는 DB 이름 = rebal_demo" (`select current_database()`, 못 읽으면 실패) | ✅ | 1차 ❌ → **F6 반영** |
+| R54 | Host 가 프록시 뒤에서 어긋남 (DNS rebinding) | nginx `default_server` → 400, api `TrustedHostMiddleware`. 스모크 5 "Host: evil.example → 400 (nginx)", "Host: localhost:8080 → 받음 (401)", "api 직접 Host: evil.example → 400", "api 직접 Host: 127.0.0.1 → /healthz 200". TC `test_host_allow_list_unchanged_behind_proxy` | ✅ | 1차 ✅ |
+| R55 | Origin 이 프록시 뒤에서 어긋남 (공개 8080 ≠ 내부 8000) | 스모크 5 "다른 사이트 Origin 으로 로그인 → 403", "공개 주소 Origin(127.0.0.1:8080 / localhost:8080) → 401". TC `test_public_origins_replace_port_based_list`, `test_public_origins_have_no_wildcard`, `test_empty_public_origins_falls_back_to_port` | ✅ | 1차 ✅ (로그인 뒤 실제 요청은 M51) |
+| R56 | SSE 가 nginx 에서 버퍼링됨 | 스모크 7 이 `nginx -T` 의 events location 블록만 잘라(주석 제외) "proxy_buffering off;", "proxy_pass $api_upstream;", "proxy_read_timeout ≥ 600초", "gzip 켜짐 없음" 확인 + "events 경로가 바로 응답(401, ≤3초)". 서버 `X-Accel-Buffering: no` | ⚠ | 1차 ⚠ → 설정 확인 **F6 반영**. 실제 스트림 버퍼링은 로그인이 필요해 **사람만 확인 (M52)** |
+| R57 | 시작 순서 — DB 가 늦게 뜸 | `depends_on: service_healthy`(db → api → worker·web), `ensure_database.py` 30초 재시도. TC `test_engine_retries_after_db_was_not_ready`, `test_healthz_db_down_is_503_without_details`. 스모크 1 `up --wait`, 스모크 6 "worker healthcheck = healthy (DB 연결)", "worker 재시작 0회" | ⚠ | 1차 ⚠ → worker healthcheck **F6 반영**. DB 가 실제로 늦게 뜨는 상황은 TC 코드 단위로만 확인 |
+| R58 | 볼륨 첫 실행 데이터 (빈 `/data`, 권한) | Dockerfile.api `/data` rebal 소유, entrypoint `bootstrap-home`(api 만). TC `test_bootstrap_home_fills_empty_volume`, `test_bootstrap_home_refuses_without_rebal_home_or_repo_root`(안전장치 F6 반영). 스모크: api healthy = alembic·bootstrap 통과(간접), "alembic 버전이 head" | ⚠ | 1차부터 — 볼륨 안 파일을 스모크가 직접 보지 않음 (간접). 재기동 뒤 남는지는 M54 |
+| R59 | 루트로 실행 | 스모크 8 "api 비루트 (uid 숫자·0 아님)", "worker 비루트", "web 비루트 (nginx master·worker 모두 nginx 사용자)" — 실패는 모두 실패 | ✅ | 1차 ⚠ (exec 실패 시 통과) → **F6 반영** |
+| R60 | `docker compose down -v` 로 **개발 DB** 삭제 | 스모크·CI 는 별도 프로젝트라 볼륨이 따로. compose 머리말·README 에 경고와 "시연 데이터만 지우기" 명령 (README 도 `up -d db` 먼저로 고침) | ⚠ | 1차 ❌ → **F6 반영 (문서)**. 2차의 README `dropdb` 순서 지적도 **F6 반영**. 막는 장치는 없고 사람 주의에 맡김 (설계 선택) |
+| R61 | nginx 보안 헤더 ≠ 서버 헤더 | 스모크 3 이 `APP_SECURITY_HEADERS` 를 api 컨테이너에서 읽어 `/app/` 등 3개 응답과 양방향·값 그대로·정확히 한 번 비교, 기대값을 못 읽으면 실패. "index.html 은 Cache-Control: no-cache (정확히)" | ✅ | 1차 ⚠ → **F6 반영** |
+| R62 | worker 와 api 의 bootstrap·마이그레이션 경쟁 | alembic·bootstrap 은 api 에서만, worker 는 `depends_on: api healthy`. `ensure_database.py` 가 `DuplicateDatabase`·`UniqueViolation` 둘 다 삼킴. TC `test_separate_worker_processes_share_the_queue` | ⚠ | 1차 ⚠ → `UniqueViolation` **F6 반영**. api 가 재시작되면 worker 가 도는 중에 alembic·bootstrap 이 다시 도는 것은 그대로 ("없을 때만" 이라 대체로 무해) |
+| R63 | 공개 포트가 의도보다 넓음 | 스모크 8 `PortBindings` 정확 비교: "api 는 호스트에 포트를 열지 않음", "worker 도 호스트 포트 없음", "web 은 127.0.0.1:8080 에만", "db 는 127.0.0.1 에만" | ✅ | 1차 ⚠ → **F6 반영** |
+| R64 | 컨테이너 실행 기록의 코드 버전 | Dockerfile.api `ARG/ENV REBAL_CODE_VERSION`(기본 `unknown`), compose 빌드 인자, CI 는 PR head sha(`github.event.pull_request.head.sha \|\| github.sha`). TC `test_code_version_from_env`. 스모크 6 은 값을 **출력만** 함 | ⚠ | 1차 ❌ → **F6 반영**. 남음: README 대로 그냥 빌드하면 `unknown`, 스모크·CI 가 값을 판정하지 않음 (11-2 #9, 낮음) |
+| R65 | 하위 폴더의 비밀/도구 파일이 빌드 컨텍스트·이미지로 | `.dockerignore` 를 `**/` 패턴으로 (`**/.env`, `**/.omc`, `**/.claude`, `**/.DS_Store` 등). 스모크 9 "rebal-api 이미지: /app 아래 숨김 파일 0개", "rebal-web 이미지: 화면 폴더 숨김 파일 0개" (find 실패·docker run 실패도 `exit=0` 이 아니라 실패) | ✅ | 2차 ⏳ → **F6 반영** |
+| R66 | 컨테이너 권한이 필요 이상 | compose `x-hardening`: `no-new-privileges:true`, `cap_drop: [ALL]` (api·worker·web), web `read_only` + `tmpfs /tmp`. 스모크 8 "api·worker·web: no-new-privileges + 특수 권한 모두 뺌" (설정 inspect + 실제 `/proc/1/status` 의 `NoNewPrivs 1`·`CapEff 0`), "web: 읽기 전용 파일 시스템", "web: /tmp 만 tmpfs", "web: 실제로 쓰기 막힘" | ✅ | 2차 ⏳ → **F6 반영**. 설정과 실제 상태를 둘 다 봐서 엄격함. db 컨테이너는 대상 아님 (공식 이미지가 root 로 시작) |
+| R67 | 베이스 이미지가 바뀌어 같은 Dockerfile 이 다른 결과 | python·node·nginx·postgres 를 태그+`@sha256` 다이제스트로 고정 (Dockerfile.api·Dockerfile.web·compose db) | ⚠ | 2차 ⏳ → **F6 반영**. 자동 확인은 없음 (누가 다이제스트를 지워도 스모크는 통과) — 리뷰로 지킴. CI backend 작업의 `services.postgres` 는 태그만 (의도, 시험용) |
+| R68 | CI 작업 토큰 권한이 넓음 | 워크플로 맨 위 `permissions: contents: read` | ✅ | 2차 ⏳ → **F6 반영** (설정 자체가 보장. 작업별로 넓히는 줄이 생기면 리뷰로) |
+| R69 | 브라우저가 보낸 `X-Forwarded-For` 로 접속 IP 위조 | nginx `proxy_set_header X-Forwarded-For $remote_addr` (덮어쓰기). 지금 앱(`rebal/`)은 접속 IP·XFF 를 읽거나 기록하지 않음 (코드 검색 기준) → 현재 영향 없음, 앞으로 IP 를 기록할 때를 대비한 설정 | ✅ | 2차 ⏳ → **F6 반영**. 자동 확인은 없음 — 앱이 IP 를 쓰기 시작하면 그때 시험을 붙여야 함 |
+| R71 | 첫 `engine()` 동시 호출로 엔진이 둘 생기거나 엔진·세션 공장이 섞임 | `rebal/db/session.py`: `RLock` + `(url, engine, sessionmaker)` 한 벌 튜플 `_state` 만 잠금 밖에서 읽음. TC `test_engine_concurrent_first_calls_make_one_engine`(8 스레드, 엔진 1개·스키마 확인 1번) | ✅ | 2차 ⏳ → **F6 반영** |
+| R72 | 컨테이너 밖에서 `--host 0.0.0.0` 으로 로컬 서버가 네트워크에 노출 | `rebal/web/__main__.py`: 127.0.0.1·localhost 가 아니면 `REBAL_IN_CONTAINER=1`(Dockerfile.api ENV) 일 때만 허용, 아니면 종료 코드 2 (`::1` 도 거절). TC `test_non_loopback_host_refused_outside_container`, `test_localhost_allowed_without_container_flag`, `test_cli_refuses_all_interfaces_outside_container`(실제 프로세스 종료 2) | ✅ | 2차 ⏳ → **F6 반영** |
+
+### 11-2. `compose_smoke.sh` 검토 — 확인이 진짜로 실패를 잡는가 (고치지 않고 보고만)
+
+공통: 실패 개수가 0 이 아니면 `exit 1`, 빌드·기동 실패도 `exit 1`, EXIT trap 이 종료 코드를 바꾸지 않음. `set -e` 없이 모든 확인을 `check`/`ok`/`bad` 로 셈.
+최종 기준으로 `cid`·`inspect`·`nonroot_uid`·`hardened` 도우미가 "컨테이너 없음·exec/inspect 실패 → 실패" 를 공통으로 처리하고, 헤더는 `header_values`(이름 대소문자 무시·값 그대로)로 정확히 비교한다.
+
+| # | 위치 | 1차 검토 때 문제 | 최종 | 상태 |
+|---|------|------------------|------|------|
+| 1 | 스모크 4 openapi 비압축 | `! curl … \| grep` — curl 실패면 통과 | 200 을 먼저 확인, Content-Encoding 은 `header_values` 가 비었는지 | **F6 반영** ✅ |
+| 2 | 스모크 3 헤더 비교 | 대소문자 무시·부분 문자열·한쪽 방향 | 값 그대로·정확히 한 번·양방향 | **F6 반영** ✅ |
+| 3 | 스모크 8 비루트·포트 | exec/port 실패 시 빈 출력으로 통과 | uid 숫자·0 아님, nginx 프로세스 전부 nginx 사용자, `PortBindings` 정확 비교 | **F6 반영** ✅ |
+| 4 | 스모크 7 SSE | 3줄 글자 검색, 401 로만 판단 | 블록 잘라 주석 빼고 지시어 정확 확인. "바로 응답(401)" 은 그대로 | 설정 **F6 반영** ✅ / 실제 버퍼링 M52 ⚠ |
+| 5 | 스모크 6 worker 동작 | 프로세스·재시작 0회만 | + healthcheck healthy, "워커 시작" 로그. 작업 처리는 안 봄 (계정 필요) | **F6 반영** (일부) ⚠ — 작업 처리는 TC·M51 |
+| 6 | 머리말 vs 내용 | db 바인드·bind 마운트·DB 이름 확인 없음 | 셋 다 추가 | **F6 반영** ✅ |
+| 7 | 포트 고정 | 8080 고정 → 다른 인스턴스가 쓰면 기동 실패 | 그대로 (실패로 나오지 잘못 통과하지는 않음) | 남음 (낮음) |
+| 8 | 이미지 확인 대상 | 공용 태그 `rebal-*:local` → `SMOKE_NO_BUILD=1` 로컬 실행 시 예전 이미지 검사 가능 | 그대로 (CI 는 바로 앞에서 빌드) | 남음 (낮음) |
+| 9 | 스모크 6 코드 버전 (2차 발견) | — | `REBAL_CODE_VERSION` 출력만, `unknown` 이어도 통과 | 남음 (낮음, R64) |
+| 10 | 스모크 8·9 새 확인 (최종에서 봄) | — | `hardened` 는 설정과 `/proc/1/status` 를 둘 다 보고 하나라도 못 읽으면 실패. 숨김 파일은 `find …; echo exit=$?` 결과가 정확히 `exit=0` 일 때만 통과 (숨김 파일 출력·find 실패·docker run 실패 모두 실패). "web: 실제로 쓰기 막힘" 은 컨테이너 ID 가 비면 실패 | 문제 없음 ✅ |
+
+### 11-3. 수동 확인 (사람) — M50~
+
+모두 `docker compose up -d --build` 로 띄운 기본 프로젝트 기준, 주소는 `http://127.0.0.1:8080/app/`. 에이전트는 계정 명령·결재를 하지 않는다.
+
+| # | 누가 | 확인할 것 | 기대 |
+|---|------|-----------|------|
+| M50 | 사람 | 시연 계정 만들기를 **컨테이너 안에서** 실행 (README Docker 절: `docker compose run --rm api python -m rebal.auth seed-demo`) | 계정이 `rebal_demo` 에 생김. 개발 DB(`rebal`)·로컬 `state/` 에는 안 생김. 비밀번호 파일은 볼륨(`/data/state/`) 안에만 생기고 호스트 `state/demo_credentials.txt` 는 바뀌지 않음 |
+| M51 | 사람 (작성자·결재자 두 명) | 작성자로 로그인 → FUND 리밸런싱 실행 요청 → 진행 표시 → 로그아웃 → 결재자로 로그인 → 결재함에서 결재 → 작성자가 내려받기 | 각 단계 정상. 화면 요청이 Origin 403 으로 막히지 않음 (R55). 같은 사람 결재는 막힘. 내려받은 파일이 열림. web 이 읽기 전용이어도 화면·내려받기 정상 (R66) |
+| M52 | 사람 | M51 실행 중 진행 표시가 단계마다 하나씩 바뀌는지. 개발자 도구 Network 의 events 요청이 열린 채 이벤트가 바로바로 도착 | 단계(computed → compliance → validation → order_sheet → email_draft)가 실시간으로 보임 (R56) |
+| M53 | 사람 | Claude Code 를 `REBAL_API_URL=http://127.0.0.1:8080` 과 `8080/app/` 에서 사람이 발급한 토큰으로 연결 → 리밸런싱 요청 → 상태 조회 | MCP 도구가 nginx 를 거쳐 정상 동작. Host·Origin 검사에 걸리지 않음. 8765 에서 발급한 토큰은 거절됨(DB 가 다름). 결재는 도구로 할 수 없음 |
+| M54 | 사람 | `docker compose down` (−v 없이) → `docker compose up -d` → 다시 로그인 | 계정·실행 기록·결재 기록·내려받기 파일이 그대로. bootstrap 이 설정 파일을 덮어쓰지 않음 (R58). 실행 기록의 코드 버전: `REBAL_CODE_VERSION=$(git rev-parse HEAD)` 로 빌드했으면 그 해시, 아니면 `unknown` (R64) |
+| M55 | 사람 | `down -v` 경고가 compose 머리말·README 에 있는지, "시연 데이터만 지우기" 명령(`up -d db` 뒤 `dropdb`)이 그대로 따라 해서 동작하는지 | 경고 있음, 명령 동작 (R60, F6 반영) |
+| M56 | 사람 | `docker compose up` 만 했을 때 로컬 `state/rebal.db`·`outputs/`·`outbox/` 의 수정 시각이 바뀌지 않는지 | 바뀌지 않음 (R52) |
+
+### 11-4. 발견 사항 (고치지 않고 보고)
+
+1차(원태) → 2차(경훈 리뷰 뒤 재검토) → 최종(R65~R72 반영 뒤 재검토). 판정은 최종 기준.
+
+| 발견 | 처음 낸 때 | 담당 | 최종 상태 |
+|------|-----------|------|-----------|
+| 스모크에 bind 마운트·DB 이름(`rebal_demo`)·db 127.0.0.1 확인 없음 (R52·R53·R63) | 1차 | 형록 | **F6 반영** |
+| 실패해도 통과로 나오는 확인: 비루트 3개·api 포트·openapi 비압축 (11-2 #1·#3) | 1차 | 형록 | **F6 반영** |
+| 헤더 비교가 대소문자 무시·부분 문자열·한쪽 방향 (11-2 #2) | 1차 | 형록 | **F6 반영** |
+| `REBAL_CODE_VERSION` 을 넣는 곳 없음 (R64) | 1차 | 석윤·형록 | **F6 반영** (Dockerfile·compose·CI PR head sha). 남음: 기본 실행은 `unknown`, 스모크가 판정 안 함 (낮음) |
+| `down -v` 가 개발 DB 까지 지운다는 경고 없음 (R60) | 1차 | 형록 | **F6 반영** (compose·README) |
+| README `dropdb` 단계가 db 가 멈춘 뒤라 실패 | 2차 | 리드 | **F6 반영** (`up -d db` 먼저) |
+| `ensure_database.py` 가 `DuplicateDatabase` 만 잡음 (R62) | 1차 | 석윤 | **F6 반영** |
+| (F5 R30) API 응답에 `no-store` 없음 | F5 | 석윤 | 반영됨 — 스모크 5 가 정확히 확인 |
+| 경훈 리뷰 R65~R69·R71·R72 | 2차 (진행 중으로 기록) | 형록·석윤 | 모두 **F6 반영**. R67(다이제스트)은 자동 확인 없이 설정에 의존 ⚠, R69(XFF)는 지금 앱이 IP 를 안 써서 영향 없음 |
+
+**F6 끝에 남은 빈 곳** (모두 낮음~중간, 막아야 할 버그는 아님):
+- R51: compose 가 넘기는 환경 변수 이름 목록을 자동 확인하지 않음.
+- R56: 실제 SSE 버퍼링은 사람이 확인 (M52).
+- R57: DB 가 늦게 뜨는 상황은 통합 확인 없음.
+- R58: 볼륨 안 파일은 간접 확인만.
+- R67: 다이제스트 고정을 자동 확인하지 않음.
+- R69: XFF 덮어쓰기는 자동 확인 없음 — 앱이 접속 IP 를 기록하기 시작하면 시험 추가.
+- 11-2 #7 (8080 고정), #8 (공용 이미지 태그), #9 (코드 버전 판정 안 함).

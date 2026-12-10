@@ -238,7 +238,8 @@ worker: jobs 에서 하나 가져옴 (SELECT … FOR UPDATE SKIP LOCKED)
 | `worker` | 같은 이미지, 다른 명령 | 작업·예약 실행 |
 | `web` | Dockerfile.web (node 빌드 → nginx) | React 정적 파일 + `/api` 프록시 |
 
-- `docker compose up` 한 번이면 `http://localhost:8080`에서 시연 가능. 시드 스크립트가 가상 펀드 데이터와 시연 계정을 만든다.
+- `docker compose up` 한 번이면 `http://127.0.0.1:8080`에서 시연 가능. 가상 펀드 데이터는 api 시작 때 `python -m rebal.db bootstrap-home` 이 만든다. **시연 계정은 자동으로 만들지 않는다** — 계정 관리는 사람 전용이라, 사람이 처음 한 번 `seed-demo` 를 컨테이너에서 실행한다 (README Docker 절).
+- 구현(F6)에서 정한 것: 호스트에는 web 만 `127.0.0.1:8080`, api 는 내부망 전용(Host 검사는 그대로, 공개 Origin 은 `REBAL_PUBLIC_ORIGINS`), 시연 DB 는 pgdata 안의 `rebal_demo`, 데이터 볼륨 `rebal_home`, 컨테이너는 비루트, `.env` 는 필요한 값만 골라 전달.
 - 개발할 때는 `db`만 컨테이너로 띄우고 api(uvicorn --reload)·프론트(vite dev, `/api` 프록시)는 로컬에서.
 - 비밀값(DART·Claude 키, 세션 비밀키)은 `.env`로만 주입. 이미지에 넣지 않는다.
 

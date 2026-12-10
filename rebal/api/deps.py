@@ -47,7 +47,17 @@ def authenticate(request: Request) -> Auth | None:
 
 
 def allowed_origins() -> set[str]:
-    """이 화면 자신의 주소. 실행 포트는 python -m rebal.web 이 REBAL_WEB_PORT 로 알려 준다 (기본 8765)."""
+    """이 화면 자신의 주소(브라우저 주소창에 보이는 주소).
+
+    - REBAL_PUBLIC_ORIGINS (F6): 쉼표로 구분한 공개 주소. 예) http://127.0.0.1:8080,http://localhost:8080
+      Docker 에서는 api 가 내부 포트(8000)로 돌고 브라우저는 nginx(8080)를 보므로 이걸로 알려 준다.
+      값은 글자 그대로 비교한다 (* 같은 와일드카드 없음). 끝의 / 는 떼고 소문자로 맞춘다.
+    - 없으면 지금처럼 python -m rebal.web 이 REBAL_WEB_PORT 로 알려 주는 포트 기준 (기본 8765).
+    """
+    raw = os.environ.get("REBAL_PUBLIC_ORIGINS", "")
+    public = {o.strip().rstrip("/").lower() for o in raw.split(",") if o.strip().rstrip("/")}
+    if public:
+        return public
     port = os.environ.get("REBAL_WEB_PORT", "8765")
     return {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
 

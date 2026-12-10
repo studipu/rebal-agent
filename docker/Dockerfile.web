@@ -1,0 +1,26 @@
+# web 이미지 (F6): React 화면을 빌드해서 nginx 로 낸다.
+#
+#   빌드 단계: node 22 로 frontend/ 를 빌드 (npm ci — lock 파일 그대로) → frontend/dist
+#   실행 단계: nginx. /app/ 은 빌드 결과를 직접 내고, /api 와 예전 화면(/)은 api 컨테이너로 넘긴다 (docker/nginx.conf)
+#   비루트(nginx 사용자, uid 101)로 8080 에서 연다. node·소스는 최종 이미지에 들어가지 않는다.
+
+# ---------------- 빌드 단계 ----------------
+# 베이스 이미지는 태그 + 다이제스트로 고정 (2026-12-10 기준). 올릴 때: docker buildx imagetools inspect <태그>
+FROM node:22-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS build
+WORKDIR /src/frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run build
+
+# ---------------- 실행 단계 ----------------
+FROM nginx:1.28-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236
+# 기본 설정·예제 페이지를 지우고 우리 설정 하나만 둔다
+RUN rm -f /etc/nginx/conf.d/default.conf /usr/share/nginx/html/* \
+    && mkdir -p /srv/www
+COPY docker/nginx.conf /etc/nginx/nginx.conf
+COPY --from=build /src/frontend/dist /srv/www/app
+USER nginx
+EXPOSE 8080
+# 공식 이미지의 시작 스크립트(설정 템플릿 치환 등)는 root 를 가정하므로 쓰지 않고 nginx 를 바로 띄운다
+ENTRYPOINT ["nginx", "-g", "daemon off;"]

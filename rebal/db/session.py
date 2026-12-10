@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import os
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 
@@ -26,6 +27,8 @@ from ..core import paths
 _engine: Engine | None = None
 _engine_url: str | None = None
 _Session: sessionmaker | None = None
+_state: tuple[str, Engine, sessionmaker] | None = None  # (주소, 엔진, 세션 공장) — 잠금 밖에서 읽는 것은 이것뿐
+_lock = threading.RLock()
 
 
 def database_url() -> str:
@@ -49,17 +52,44 @@ def _make_engine(url: str) -> Engine:
     return eng
 
 
-def engine() -> Engine:
-    """현재 설정(REBAL_DATABASE_URL / REBAL_HOME)에 맞는 엔진. 설정이 바뀌면(테스트마다) 새로 만든다."""
-    global _engine, _engine_url, _Session
+def _current() -> tuple[str, Engine, sessionmaker]:
+    """(주소, 엔진, 세션 공장) 한 벌. 설정(REBAL_DATABASE_URL / REBAL_HOME)이 바뀌면(테스트마다) 새로 만든다.
+
+    여러 요청(스레드)이 처음에 동시에 와도 엔진은 하나, 스키마 확인(ensure_schema)도 한 번만 돌게 잠금으로 감싼다.
+    잠금 밖에서는 한 벌짜리 튜플(_state)만 읽는다 → 엔진과 세션 공장이 서로 다른 벌에서 섞이지 않는다.
+    """
+    global _engine, _engine_url, _Session, _state
     url = database_url()
-    if _engine is None or url != _engine_url:
-        if _engine is not None:
-            _engine.dispose()
-        _engine, _engine_url = _make_engine(url), url
-        ensure_schema(_engine)
-        _Session = sessionmaker(bind=_engine, expire_on_commit=False)
-    return _engine
+    st = _state
+    if st is not None and st[0] == url:
+        return st
+    with _lock:
+        st = _state
+        if st is not None and st[0] == url:  # 기다리는 동안 다른 스레드가 이미 만들었다
+            return st
+        if st is not None:
+            _state = _engine = _engine_url = _Session = None
+            st[1].dispose()
+        eng = _make_engine(url)
+        try:
+            ensure_schema(eng)
+        except Exception:
+            # DB 가 아직 안 떠 있으면(컨테이너 시작 순서) 여기서 실패한다. 반쯤 만든 엔진을 남기지 않고
+            # 다음 호출에서 처음부터 다시 한다.
+            eng.dispose()
+            raise
+        maker = sessionmaker(bind=eng, expire_on_commit=False)
+        # 세션 공장 → 주소 → 엔진 순서로 채우고, 마지막에 한 벌을 한 번에 건다
+        _Session = maker
+        _engine_url = url
+        _engine = eng
+        _state = (url, eng, maker)
+        return _state
+
+
+def engine() -> Engine:
+    """현재 설정에 맞는 엔진 (처음 부를 때 스키마를 최신으로 맞춘다)."""
+    return _current()[1]
 
 
 def ensure_schema(eng: Engine) -> None:
@@ -76,8 +106,7 @@ def ensure_schema(eng: Engine) -> None:
 
 @contextmanager
 def session_scope() -> Iterator[Session]:
-    engine()
-    s = _Session()
+    s = _current()[2]()
     try:
         yield s
         s.commit()
