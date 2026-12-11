@@ -3,10 +3,12 @@ import { useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { Status } from "../api/types";
-import { useAuth } from "../auth/AuthContext";
-import { Loading, PageError, cx, noPermText } from "../components/common";
+import { useAuth } from "../auth/context";
+import { Loading, PageError } from "../components/common";
+import { cx, noPermText } from "../lib/ui";
 import { PastList } from "../components/PastList";
-import { useRunner } from "../components/Runner";
+import { RunnerBody } from "../components/Runner";
+import { useRunner } from "../hooks/useRunner";
 import ui from "../components/ui.module.css";
 import rp from "../components/RunProgress.module.css";
 
@@ -67,7 +69,7 @@ export function Disclosure() {
           </button>
         </form>
         {!mayRun && <p className={ui.permNote} id="go-perm">{noPermText(user?.role_label, "run")}</p>}
-        {runner.view}
+        <RunnerBody {...runner} />
       </section>
       <PastList kind="disclosure" title="지난 브리핑" empty="아직 만든 브리핑이 없습니다." />
     </>

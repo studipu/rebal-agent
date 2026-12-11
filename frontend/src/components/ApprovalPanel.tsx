@@ -4,16 +4,17 @@
 import { useRef, useState } from "react";
 import { post } from "../api/client";
 import type { DecisionOut, ExportOut, RunDetail } from "../api/types";
-import { useAuth } from "../auth/AuthContext";
+import { useAuth } from "../auth/context";
 import { EVENT, isBlocked, time } from "../lib/format";
-import { cx, noPermText, useToast } from "./common";
+import { cx, noPermText } from "../lib/ui";
+import { useToast } from "./toast";
 import ui from "./ui.module.css";
 import s from "./ApprovalPanel.module.css";
 
 type Run = Pick<RunDetail, "run_id" | "kind" | "status" | "approval" | "can_decide" | "created_by">;
 
 /* 결재란 "작성" 칸에 쓸 이름. 에이전트(서비스 계정)가 사람의 토큰으로 만든 초안이면 "에이전트 (요청: 시킨 사람)" */
-export function drafterName(run: Run): string | null {
+function drafterName(run: Run): string | null {
   const a = run.approval;
   const who = run.created_by ?? a?.requested_by;
   if (!who) return null;

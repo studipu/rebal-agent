@@ -2,24 +2,12 @@
    - 처음 열 때 /auth/me 로 "이미 로그인돼 있나" 묻는다 (쿠키는 HttpOnly 라 자바스크립트가 직접 읽지 못한다).
    - 권한(permissions)은 서버가 준 목록으로만 판단한다. 화면은 버튼을 보일지 정할 뿐, 막는 것은 서버다.
    - CSRF 토큰은 api/client.ts 의 변수(메모리)에만 둔다. localStorage·쿠키에 저장하지 않는다. */
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, post, setCsrf, setUnauthorizedHandler } from "../api/client";
 import type { LoginOut, Me, User } from "../api/types";
+import { Ctx, type AuthState } from "./context";
 
-type AuthState = {
-  user: User | null;
-  ready: boolean;          // /auth/me 확인이 끝났나
-  notice: string;          // 로그인 화면에 보여 줄 안내 ("로그인이 끝났습니다" 등)
-  loggedOut: boolean;      // 직접 로그아웃했나 (그러면 다음 로그인 때 "보던 화면"으로 돌아가지 않는다)
-  lastUserId: number | null; // 로그인이 끝나기 전 사람 (다른 사람이 다시 로그인하면 "보던 화면"으로 보내지 않으려고)
-  login: (email: string, password: string) => Promise<void>;
-  logout: () => Promise<void>;
-  can: (perm: string) => boolean;
-  canRun: (kind: "rebalancing" | "disclosure") => boolean;
-};
-
-const Ctx = createContext<AuthState | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
@@ -28,6 +16,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [notice, setNotice] = useState("");
   const [loggedOut, setLoggedOut] = useState(false);
   const [lastUserId, setLastUserId] = useState<number | null>(null);
+
+  // 지금 로그인한 사람 (401 처리 함수가 화면 그리기와 상관없이 읽는다). 그리기 중에는 바꾸지 않고 그린 뒤에 맞춘다
+  const userRef = useRef<User | null>(null);
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
 
   // 로그인 상태를 비운다: 사용자·CSRF·화면에 받아 둔 모든 서버 데이터(이전 사람의 문서가 남지 않게)
   const clear = useCallback(
@@ -41,9 +35,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     [qc],
   );
-
-  const userRef = useRef<User | null>(null);
-  userRef.current = user;
 
   useEffect(() => {
     // 쓰던 중에 401 이 오면 "로그인이 끝났다"고 알리고 로그인 화면으로 (처음 열 때의 401 은 안내 없이)
@@ -97,12 +88,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [user, ready, notice, loggedOut, lastUserId, login, logout]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
-}
-
-export function useAuth(): AuthState {
-  const v = useContext(Ctx);
-  if (!v) throw new Error("AuthProvider 안에서만 쓸 수 있습니다");
-  return v;
 }
 
 /** 시험(테스트)에서 로그인 상태를 바로 넣을 때 쓰는 공급자 */

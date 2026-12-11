@@ -1,5 +1,5 @@
 # 코드를 올릴 때마다(push, PR) 자동으로 검사한다.
-# 백엔드(SQLite·PostgreSQL), 프론트(React, F5), 도커(compose 스모크, F6). E2E 는 F7 에서 추가한다 (docs/fullstack_design.md 11장).
+# 백엔드(SQLite·PostgreSQL), 프론트(React, F5), 도커(compose 스모크, F6), E2E(Playwright, F7) (docs/fullstack_design.md 11장).
 name: CI
 
 permissions:
@@ -74,6 +74,8 @@ jobs:
         run: npm run gen:api && git diff --exit-code -- src/api/schema.d.ts
       - name: 타입 검사
         run: npm run typecheck
+      - name: 린트 (ESLint)
+        run: npm run lint
       - name: 테스트 (Vitest)
         run: npm test
       - name: 빌드
@@ -101,3 +103,82 @@ jobs:
       - name: 정리
         if: always()
         run: docker compose -p "$SMOKE_PROJECT" down -v --remove-orphans
+
+  e2e:
+    # 브라우저(Chromium)로 실제 화면을 눌러 보는 시험. 서버는 Playwright 가 직접 띄운다 (frontend/playwright.config.ts 의 webServer).
+    # 가짜 계정은 시험이 만든 임시 폴더·이 job 의 임시 DB(rebal_e2e) 안에만 생긴다 (scripts/e2e_seed.py, REBAL_E2E=1).
+    # 시드는 이름이 rebal_e2e 꼴(^rebal(_\w+)?_e2e$)인 DB 만 받는다 — 실수로 다른 DB 를 가리키면 거절.
+    name: e2e (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:   # backend job 과 같은 설정. job 이 끝나면 통째로 사라진다
+        image: postgres:17
+        env:
+          POSTGRES_USER: rebal
+          POSTGRES_PASSWORD: rebal
+          POSTGRES_DB: rebal_e2e
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U rebal" --health-interval 2s --health-timeout 3s --health-retries 20
+    env:
+      REBAL_LLM_DISABLED: "1"
+      # Playwright 설정은 이 변수만 읽어 시험 서버에 넘긴다 (REBAL_DATABASE_URL 은 일부러 두지 않음)
+      E2E_DATABASE_URL: postgresql+psycopg://rebal:rebal@localhost:5432/rebal_e2e
+      # 단계 사이 지연: 서버 진행 알림(SSE) 폴링 0.5초의 2배 → 화면이 "실행 중"을 놓치지 않게
+      REBAL_E2E_STEP_DELAY_MS: "1000"
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6
+        with:
+          enable-cache: true
+      - name: 파이썬 패키지 설치
+        working-directory: .
+        run: uv sync --locked
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: 프론트 패키지 설치 (lock 파일 그대로)
+        run: npm ci
+      - name: 프론트 빌드 (서버가 /app/ 에서 내는 파일)
+        run: npm run build
+      # Playwright 브라우저는 버전별로 캐시한다 (내려받기 약 150MB). 시스템 라이브러리(apt)는 캐시하지 않고 매번 설치
+      - name: Playwright 버전
+        id: pw
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Playwright 브라우저 캐시
+        id: pw-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
+      - name: Chromium 설치 (캐시 없음)
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+      - name: Chromium 시스템 라이브러리만 설치 (캐시 있음)
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+      - name: E2E 시험
+        run: npm run e2e
+      # 실패했을 때만 보고서와 스크린숏을 올린다 (경로를 하나씩 적음).
+      # - 가짜 계정 파일(e2e_accounts.json)은 OS 임시 폴더에 있어 업로드 경로 밖이다.
+      # - CI 에서는 trace 를 끈다 (playwright.config.ts) → 입력값·요청 본문이 남지 않는다. 올라가는 것은 스크린숏과 보고서뿐.
+      # - 아래 ! 줄은 안전망: 혹시 생긴 trace(zip)·계정 파일·.env 는 빼고 올린다.
+      - name: 실패 보고서 올리기 (playwright-report, 스크린숏)
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: playwright-report-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+            !**/*.zip
+            !**/e2e_accounts.json
+            !**/*.env
+          retention-days: 3
+          if-no-files-found: ignore

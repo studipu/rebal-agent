@@ -3,10 +3,12 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { Funds } from "../api/types";
-import { useAuth } from "../auth/AuthContext";
-import { Loading, PageError, cx, noPermText } from "../components/common";
+import { useAuth } from "../auth/context";
+import { Loading, PageError } from "../components/common";
+import { cx, noPermText } from "../lib/ui";
 import { PastList } from "../components/PastList";
-import { useRunner } from "../components/Runner";
+import { RunnerBody } from "../components/Runner";
+import { useRunner } from "../hooks/useRunner";
 import { pct, won } from "../lib/format";
 import ui from "../components/ui.module.css";
 import rp from "../components/RunProgress.module.css";
@@ -89,7 +91,7 @@ export function Rebalancing() {
       {fund && (
         <section className={cx(rp.runner, ui.block)} aria-labelledby="h-run" ref={boxRef}>
           <h2 className={ui.section} id="h-run">{fund} 주문 만들기</h2>
-          {runner.view}
+          <RunnerBody {...runner} />
         </section>
       )}
       <PastList kind="rebalancing" title="지난 주문" empty="아직 만든 주문이 없습니다." />

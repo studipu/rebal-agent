@@ -1,12 +1,11 @@
 /* 여러 화면이 같이 쓰는 작은 부품들 */
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import ui from "./ui.module.css";
 import { KIND, STATE, time } from "../lib/format";
 import type { RunItem } from "../api/types";
-
-/** 클래스 이름 여러 개를 이어 붙인다 (빈 값은 건너뜀) */
-export const cx = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(" ");
+import { cx, mineToDecide } from "../lib/ui";
+import { ToastCtx } from "./toast";
 
 /** 상태 표시: 점 + 글자. 색만으로 구분하지 않고 글자를 함께 쓴다 */
 export function StateTag({ status }: { status: string }) {
@@ -34,10 +33,6 @@ export function PageError({ error, onRetry }: { error: unknown; onRetry?: () => 
     </div>
   );
 }
-
-// 결재 대기 중이고, 서버가 "이 사람이 결재할 수 있다"고 한 문서인가
-export const mineToDecide = (r: Pick<RunItem, "status" | "can_decide">) =>
-  r.status === "pending_review" && r.can_decide?.allowed === true;
 
 /** 결재함 장부 한 줄. 서버 문자열은 모두 React 가 글자로 넣는다 */
 export function LedgerRow({ r }: { r: RunItem }) {
@@ -69,8 +64,6 @@ export function LedgerRow({ r }: { r: RunItem }) {
 }
 
 /* ---------- 알림(토스트): 화면 아래에 잠깐 보이는 한 줄 ---------- */
-const ToastCtx = createContext<(msg: string) => void>(() => {});
-
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [msg, setMsg] = useState("");
   const [show, setShow] = useState(false);
@@ -91,9 +84,4 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     </ToastCtx.Provider>
   );
 }
-export const useToast = () => useContext(ToastCtx);
 
-// 권한이 없을 때 버튼 옆에 보여 줄 한 줄 설명
-const PERM_WORD: Record<string, string> = { run: "초안을 만들", export: "보관함으로 내보낼", decide: "결재할" };
-export const noPermText = (roleLabel: string | null | undefined, perm: string) =>
-  `${roleLabel || "현재"} 역할은 ${PERM_WORD[perm] ?? "이 일을 할"} 권한이 없습니다.`;

@@ -251,9 +251,10 @@ worker: jobs 에서 하나 가져옴 (SELECT … FOR UPDATE SKIP LOCKED)
 push / PR
  ├─ backend: ruff → pytest (postgres 서비스 컨테이너) → alembic 검사
  ├─ frontend: tsc → eslint → vitest → vite build (OpenAPI 타입이 최신인지 검사 포함)
- ├─ docker: 이미지 빌드
- └─ e2e: compose up → playwright (main 브랜치)
+ ├─ docker: 이미지 빌드 → compose 스모크
+ └─ e2e: 새 빈 PG(rebal_e2e) + 서버(8767) → playwright
 ```
+- 구현(F7)에서 정한 것: e2e 는 1~2분이라 main 만이 아니라 **PR 마다** 돈다 (다른 job 과 동시에 돌아 전체 시간은 늘지 않음). compose 대신 로컬 서버 프로세스로 띄운다 — 시드가 이미지에 들어가지 않게. 계정은 시험 코드가 임시 DB 안에서만 만들고(사용자 결정), CI 는 trace 를 끄고 실패 시 스크린숏·보고서만 3일 보관.
 
 - GitHub 저장소 생성과 push 는 **외부로 공개되는 행위라 진행 전에 확인을 받는다** (비공개 저장소 권장). 개인 참고 자료(PDF), `.env`, 산출물은 `.gitignore`로 계속 제외.
 

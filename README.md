@@ -169,6 +169,7 @@ uv run python -m rebal.approval approve <run_id> --email seungin@demo.local --co
 - 웹: 비로그인 401, CSRF·Origin·Host 검사, 열람자 실행·결재 403, 4-eyes 409, 에이전트 토큰은 실행만, 차단된 펀드는 승인 불가, 내려받기는 등록된 파일만, 옛 `/api` 는 404
 - 작업 워커: 두 워커가 같은 일을 집지 않음, 죽은 워커의 일은 15분 뒤 되살려 끝낸 단계는 건너뜀, 되살려진 일을 옛 워커가 덮어쓰지 않음, 업무 거절은 재시도 안 함·외부 오류는 총 3번, 같은 키는 같은 run(책임자별), 예약 브리핑은 평일 하루 한 번
 - 사용자 흐름 시나리오(`tests/scenarios/`, 계획은 `docs/test_plan.md`): 실행 → 진행 알림 → 결재 → 내보내기를 사람 역할별로 끝까지
+- 브라우저 E2E(`frontend/e2e/`, Playwright, CI 의 `e2e` job): 매번 새 임시 DB·가짜 계정으로 로그인 → 실행 → 단계별 진행 표시 → 본인 결재 불가 → 다른 승인자 승인 → 내려받기, 반려·한도 차단·열람자·로그아웃·토큰 원문 1회, 모든 화면 CSP 위반 0·접근성(axe) 점검. 실행: `cd frontend && npm run build && npm run e2e`
 
 ## 가정과 한계
 

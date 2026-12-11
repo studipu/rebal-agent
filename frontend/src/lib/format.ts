@@ -141,3 +141,10 @@ export function detailText(d: unknown): string {
     .map(([k, x]) => `${k} ${String(x)}`);
   return [who, parts.join(", "), ...rest].filter(Boolean).join(" ");
 }
+
+/** 끝난 문서의 단계 기록을 화면 키로 바꾼다 (실패·멈춤 사유 표시용) */
+export function stepsFromDetail(kind: string, list: Step[]): Record<string, Step> {
+  const out: Record<string, Step> = {};
+  for (const st of list) out[stepKey(kind, st.step)] = st;
+  return out;
+}

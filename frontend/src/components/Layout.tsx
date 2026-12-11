@@ -5,8 +5,8 @@ import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { RunPage, Status } from "../api/types";
-import { useAuth } from "../auth/AuthContext";
-import { cx, mineToDecide } from "./common";
+import { useAuth } from "../auth/context";
+import { cx, mineToDecide } from "../lib/ui";
 import ui from "./ui.module.css";
 import s from "./Layout.module.css";
 

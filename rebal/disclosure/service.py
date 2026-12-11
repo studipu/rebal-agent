@@ -68,6 +68,12 @@ def mark_seen(rcept_nos, run_id: str | None = None) -> None:
 
 
 def live_client():
+    from . import e2e_fake
+
+    if e2e_fake.requested():  # E2E 시험 전용 가짜 DART (조건이 안 맞으면 실제 DART 로 넘어가지 않고 거절)
+        if not e2e_fake.active():
+            raise Refused(e2e_fake.not_active_reason())
+        return e2e_fake.FakeDartClient()
     key = dart.api_key()
     if not key:
         raise Refused("DART_API_KEY 가 없음. https://opendart.fss.or.kr 에서 키를 받아 .env 에 DART_API_KEY= 로 넣을 것")

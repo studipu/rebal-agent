@@ -5,13 +5,14 @@
    - done 을 받으면 화면이 직접 닫는다 (안 닫으면 브라우저가 자동으로 다시 연결한다).
    - 화면을 떠나면(컴포넌트가 사라지면) 연결을 닫는다 → 연결이 쌓이지 않는다. 작업은 서버에서 계속된다.
    - 화면 읽기 프로그램 알림은 단계가 "끝날 때"만 (진행 중 잦은 알림은 시끄럽다). */
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, V1 } from "../api/client";
 import type { RunDetail, Step } from "../api/types";
 import {
   ACTIVE, RUNNING_TEXT, STATE, STEP_DEFS, STEP_VIEW, clock, refusedText, stepKey, stepLabel, stepSummary, type Kind,
 } from "../lib/format";
-import { StateTag, cx } from "./common";
+import { StateTag } from "./common";
+import { cx } from "../lib/ui";
 import ui from "./ui.module.css";
 import s from "./RunProgress.module.css";
 
@@ -26,20 +27,33 @@ export type Progress = {
 
 const empty = (): Progress => ({ steps: {}, runStatus: "queued", finished: false, lost: false, announce: "", retry: {} });
 
-/** run 하나의 진행 소식을 구독한다. runId 가 null 이면 아무것도 하지 않는다. */
+/** run 하나의 진행 소식을 구독한다. runId 가 null 이면 아무것도 하지 않는다.
+    (훅을 컴포넌트와 같은 파일에 둔다: 시험 파일들이 이 경로에서 가져다 쓴다. 개발 중 빠른 새로 고침 경고만 끈다) */
+// eslint-disable-next-line react-refresh/only-export-components
 export function useRunEvents(
   runId: string | null,
   kind: string,
   onFinish?: (status: string, steps: Record<string, Step>) => void,
 ): Progress & { reconnect: () => void } {
-  const [p, setP] = useState<Progress>(empty);
   const [attempt, setAttempt] = useState(0);
+  // 진행 상태는 어느 연결(run·재연결 횟수)의 것인지 표시해 둔다 → run 이 바뀌면 이전 run 의 진행은 버리고 빈 상태로 시작
+  const key = `${runId ?? ""}#${attempt}`;
+  const [state, setState] = useState<Progress & { key: string }>(() => ({ ...empty(), key }));
+  const p: Progress = state.key === key ? state : empty();
+  // setP: 이 연결(key)의 진행만 고친다 (예전 연결에서 늦게 온 소식이 섞이지 않게)
+  const setP = useCallback(
+    (fn: (old: Progress) => Progress) =>
+      setState((cur) => ({ ...fn(cur.key === key ? cur : empty()), key })),
+    [key],
+  );
+  // 끝났을 때 부를 함수는 최신 것을 쓴다 (그리기 중에는 바꾸지 않고 그린 뒤에 맞춘다)
   const finishRef = useRef(onFinish);
-  finishRef.current = onFinish;
+  useEffect(() => {
+    finishRef.current = onFinish;
+  }, [onFinish]);
 
   useEffect(() => {
     if (!runId) return;
-    setP(empty());
     let alive = true;  // 이 연결이 아직 유효한가 (화면을 떠나면 false)
     const steps: Record<string, Step> = {};
     let runStatus = "queued";
@@ -127,7 +141,7 @@ export function useRunEvents(
       alive = false;
       es.close();
     };
-  }, [runId, kind, attempt]);
+  }, [runId, kind, setP]);
 
   return { ...p, reconnect: () => setAttempt((n) => n + 1) };
 }
@@ -207,11 +221,4 @@ export function RunProgressView({ kind, progress }: { kind: string; progress: Pr
       </p>
     </>
   );
-}
-
-/** 끝난 문서의 단계 기록을 화면 키로 바꾼다 (실패·멈춤 사유 표시용) */
-export function stepsFromDetail(kind: string, list: Step[]): Record<string, Step> {
-  const out: Record<string, Step> = {};
-  for (const st of list) out[stepKey(kind, st.step)] = st;
-  return out;
 }

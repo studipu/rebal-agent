@@ -1,7 +1,7 @@
 /* 작업이 끝났을 때 진행 상자 아래에 보여 줄 안내와 버튼 (문서 상세로 가는 길) */
 import { Link } from "react-router-dom";
 import type { Step } from "../api/types";
-import { cx } from "./common";
+import { cx } from "../lib/ui";
 import ui from "./ui.module.css";
 
 export function FinishLinks({ kind, runId, status, steps }: { kind: string; runId: string; status: string; steps: Record<string, Step> }) {

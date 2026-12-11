@@ -128,6 +128,12 @@
 | **헬스 체크** | "살아서 일할 수 있나"를 주기적으로 묻는 확인 | 출근 확인 | `/healthz`, compose `healthcheck` |
 | **비루트 실행** | 컨테이너 안 프로그램을 관리자(root)가 아닌 일반 사용자로 | 손님용 출입증 | uid 10001 |
 | **스모크 테스트** | 띄운 뒤 핵심만 빠르게 확인하는 점검 (전원 넣고 연기 안 나는지) | 개점 전 점검표 | `scripts/compose_smoke.sh` |
+| **E2E (Playwright)** | 진짜 서버·DB·브라우저를 이어 붙여 사용자처럼 처음부터 끝까지 눌러 보는 시험 | 모의 고객 | `frontend/e2e/` |
+| **시드 (seed)** | 시험·시연에 필요한 처음 데이터를 넣는 것 | 개점 전 진열 | `scripts/e2e_seed.py` |
+| **flaky 시험** | 코드가 같은데 돌릴 때마다 결과가 달라지는 시험 | 가끔 울리는 화재 경보 | 고정 대기 대신 `expect` 자동 대기 |
+| **trace** | 실패한 시험의 화면·클릭·네트워크를 시간순으로 담은 기록 | 블랙박스 | `test-results/` |
+| **린트 (ESLint)** | 실행 전에 코드의 위험한 습관을 찾아 주는 검사 | 맞춤법 검사기 | `npm run lint` |
+| **접근성 (a11y, axe)** | 화면 낭독기·키보드 사용자도 쓸 수 있는지. axe 는 그걸 자동 점검하는 도구 | 경사로·점자 안내 | `e2e/a11y.spec.ts` |
 
 ---
 
@@ -821,9 +827,87 @@ bash scripts/compose_smoke.sh --down      # 따로 떨어진 프로젝트로 50�
 - 지금 화면(`/`) 삭제와 외부 글꼴 정리 → F8.
 - 이미지 digest 고정, CI 빌드 캐시 → 필요해지면.
 
-### F7. CI + E2E — *예정*
-- 배우는 것: GitHub Actions, 테스트용 DB 컨테이너, Playwright 로 사용자 시나리오 자동화.
-- 확인 질문 예: 단위 테스트가 있는데 E2E 가 왜 또 필요한가?
+### F7. CI + E2E — *완료 (DEVLOG 25단계, 브랜치 `f7-e2e`)*
+
+**한 문장 요약**: 사람이 손으로 하던 "로그인 → 실행 → 진행 표시 → 결재 → 내려받기" 확인을 **실제 브라우저(Playwright)가 자동으로** 하게 만들고, PR 마다 CI 가 그걸 돌린다. 시험은 매번 새로 만든 임시 DB 와 가짜 계정으로만 한다.
+
+**전과 후**
+
+| | F6 까지 | F7 |
+|---|---|---|
+| 화면 흐름 확인 | 사람이 수동 (test_plan M50~M56) | E2E 10개 자동, 한 번에 약 33초 |
+| 4-eyes·한도 차단이 **화면에서** 지켜지는지 | API 시험(pytest)으로만 | 브라우저로 눌러서 확인 |
+| 진행 표시가 단계마다 바뀌는지 | 눈으로 | 시험 전용 단계 지연 + 중간 상태 개수 단언 |
+| 접근성 | 확인 없음 | axe 로 화면 11가지 자동 점검 (serious·critical 0) |
+| 화면 코드 규칙 | 타입 검사만 | ESLint (훅 규칙 포함) |
+| CI job | backend·frontend·docker | + lint, + **e2e** (PR 마다) |
+
+**E2E 한 번이 지나가는 길**
+```
+npm run e2e (frontend/)
+ │ e2e/global-setup.ts: 8767 이 비었나 확인 → 예전 rebal-e2e-* 정리 → 새 빈 임시 폴더 (REBAL_HOME)
+ ▼
+scripts/e2e_seed.py  ── 안전장치: REBAL_E2E=1, 저장소 밖의 새 빈 폴더(링크 X), SQLite 는 그 폴더 안,
+ │                       PG 는 이름이 rebal_…_e2e 인 DB 만(허용 목록), 비어 있는 DB 만
+ │   가상 데이터 + 가짜 계정 5개(author/approver1/approver2/viewer/admin @e2e.test)
+ │   무작위 비밀번호 → state/e2e_accounts.json (0600, 출력 없음)
+ ▼
+python -m rebal.web --port 8767   (가짜 DART · 단계마다 800ms 지연(CI 1000) — 조건이 다 있을 때만)
+ │   서버 환경은 허용 목록만: 셸의 비밀값·DB 주소는 넘어가지 않음 (DB 는 E2E_DATABASE_URL 만)
+ ▼
+Chromium 이 시나리오 실행 (E01~E09 + A01), 시험마다 다른 펀드·기준일 → 서로 독립
+ │   모든 시험에 자동 감시: CSP 위반·화면 오류가 하나라도 있으면 실패
+ ▼
+정리: 서버 종료 + 임시 폴더 삭제 (DB·비밀번호 파일 함께 사라짐). 시드·기동이 실패해도 같은 정리
+```
+
+**시험 전용 장치가 운영에서 켜지지 않게**
+- 가짜 DART 와 단계 지연은 **조건이 모두** 있을 때만 켜진다: `REBAL_E2E=1`, REBAL_HOME 이 명시돼 있고 저장소 밖, 시드가 만든 표시 파일 `state/e2e_home`, 각 장치의 변수. 하나라도 빠지면 가짜 DART 는 실제 DART 로 넘어가지 않고 거절, 지연은 0.
+- 시드는 비어 있지 않은 DB 를 거절한다 (마이그레이션 전에 읽기만 해서 확인). 실제 DB 를 잘못 가리켜도 아무것도 바뀌지 않는다.
+
+**지도 (읽는 순서)**
+1. `frontend/playwright.config.ts` + `e2e/global-setup.ts` — 임시 폴더·시드·서버·정리, 서버 환경 허용 목록, 재시도 0(흔들림을 숨기지 않음), trace 는 로컬 실패 시에만(CI 끔).
+2. `frontend/e2e/support.ts` — 로그인·로그아웃 도우미, CSP·화면 오류 감시, `assertStepwise`(중간 상태 세기).
+3. `frontend/e2e/rebalancing.spec.ts` — E01(한 바퀴)·E02(반려)·E03(한도 차단).
+4. `frontend/e2e/access.spec.ts`, `tokens.spec.ts`, `disclosure.spec.ts`, `a11y.spec.ts`.
+5. `scripts/e2e_seed.py`, `rebal/disclosure/e2e_fake.py`, `rebal/jobs/pipeline.py` 의 `e2e_step_delay()`.
+6. `.github/workflows/ci.yml` 의 `e2e` job.
+
+**직접 해 보기**
+```bash
+cd frontend
+npm ci && npx playwright install chromium   # 처음 한 번
+npm run build                               # 서버가 /app 에서 낼 화면
+npm run e2e                                 # 10개, 약 33초
+npx playwright show-report                  # 결과 보고서 (브라우저로 열림)
+npx playwright test --headed e2e/rebalancing.spec.ts   # 브라우저가 실제로 움직이는 걸 보기
+npm run lint                                # ESLint
+```
+
+**망가뜨려 보기** (꼭 되돌리기)
+- `REBAL_E2E_STEP_DELAY_MS=0 npm run e2e` → E01·E06 이 "중간 상태가 4번 이상 보여야 함 (기록: 아직 → 전부 끝남)" 으로 실패. 단계가 한꺼번에 바뀌면 잡는다는 증거.
+- `ApprovalPanel.tsx` 에서 작성자 본인에게도 승인 버튼이 보이게 바꾸고 `npm run build && npm run e2e` → E01 실패. (서버는 여전히 409 로 막지만, 화면이 잘못 안내하는 것도 버그다.)
+- `vite.config.ts` 의 `assetsInlineLimit: 0` 을 지우고 빌드 → 모든 E2E 가 CSP 위반 감시에 걸려 실패.
+
+**스스로 확인 질문**
+- Q. 단위 테스트(pytest 500개, Vitest 56개)가 있는데 E2E 가 왜 또 필요한가?
+  A. 단위 테스트는 부품을 따로 본다: API 는 가짜 화면 없이, 화면은 가짜 API 로. E2E 는 진짜 서버·진짜 DB·진짜 브라우저를 이어 붙여 사용자처럼 누른다. 부품이 각자 맞아도 연결(쿠키·CSRF·SSE·빌드된 파일·CSP)에서 깨지는 건 E2E 만 잡는다.
+- Q. E2E 는 왜 적게 두나?
+  A. 느리고(10개에 33초, pytest 500개는 80초), 실패 원인 찾기가 어렵고, 흔들리기 쉽다. 그래서 규칙의 세부는 pytest 가, "사람이 실제로 겪는 길"의 대표 경로만 E2E 가 맡는다 (테스트 피라미드).
+- Q. 흔들리는(flaky) 시험을 어떻게 막았나?
+  A. 고정 대기(`sleep`) 대신 "이 글자가 보일 때까지" 자동으로 기다리는 `expect`, 시험마다 다른 데이터, 한 번에 한 시험(workers 1), 재시도 0 — 재시도로 흔들림을 숨기지 않는다. 새 폴더로 3번 돌려 모두 같은 결과인지 확인했다.
+- Q. 시험이 실제 데이터를 건드리지 않는다는 걸 어떻게 보장하나?
+  A. 매번 새 임시 폴더·빈 DB, 시드의 거절 조건 — "이것만 막기"(거절 목록)가 아니라 "이것만 허용"(허용 목록: 새 빈 폴더, 그 안의 SQLite, 이름이 `rebal_…_e2e` 인 PG), 비어 있지 않은 DB 거절, 서버 포트 8767(실제 8765 아님), 시험 전용 장치의 세 조건. 각각 pytest 로 거절 경우를 시험했다.
+- Q. 진행 표시는 가상 데이터라 너무 빨리 끝나는데, 어떻게 "단계마다 바뀐다"를 시험했나?
+  A. 시험 때만 단계 사이에 800ms(CI 1000ms — 서버가 0.5초마다 상태를 읽으니 그 두 배 이상)를 기다리게 하고, 화면에서 본 서로 다른 중간 상태(한 단계만 "진행 중", 앞은 끝, 뒤는 아직)를 센다. 지연을 0 으로 하면 시험이 실패하는 것도 확인했다 — 시험이 정말로 그걸 보고 있다는 증거.
+- Q. 실패한 시험의 기록(trace)에 비밀번호가 남으면?
+  A. 로컬에서는 남을 수 있다(임시 DB 와 함께 사라지는 무작위 가짜 비밀번호, `test-results/` 는 git 제외). CI 는 trace 를 아예 끄고 실패할 때 스크린숏·보고서만 3일 보관한다.
+- Q. 접근성 검사는 무엇을 보나?
+  A. 화면 낭독기·키보드 사용자에게 필요한 것: 글자와 배경 대비, 입력 칸 이름표, 버튼 이름, 제목 순서 등 WCAG 2.1 A·AA 규칙. 처음엔 도장 글자가 대비 부족으로 걸렸는데, 도장 애니메이션 도중에 잰 탓이었다 — 끝난 뒤 재면 통과.
+
+**이번 단계에서 하지 않은 것**
+- Docker(nginx 8080) 를 거친 E2E, 다른 탭 로그아웃, Claude Code(MCP) 연결 → 아직 사람이 확인 (test_plan 12절).
+- CI 의 pytest 시간 줄이기(시험용 비밀번호 해시를 가볍게) → 나중에.
 
 ### F8. 정리 — *예정*
 - 배우는 것: 아키텍처를 그림 한 장과 3분 설명으로 정리하는 법.
