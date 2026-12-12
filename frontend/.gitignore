@@ -6,3 +6,6 @@ dist/
 playwright-report/
 test-results/
 blob-report/
+
+# 시연 녹화 원본 영상 (demo/out). 결과 GIF 는 docs/demo.gif 하나만 올린다
+demo/out/

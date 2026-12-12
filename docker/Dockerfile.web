@@ -1,7 +1,7 @@
 # web 이미지 (F6): React 화면을 빌드해서 nginx 로 낸다.
 #
 #   빌드 단계: node 22 로 frontend/ 를 빌드 (npm ci — lock 파일 그대로) → frontend/dist
-#   실행 단계: nginx. /app/ 은 빌드 결과를 직접 내고, /api 와 예전 화면(/)은 api 컨테이너로 넘긴다 (docker/nginx.conf)
+#   실행 단계: nginx. /app/ 은 빌드 결과를 직접 내고, /api 와 나머지(/ → /app/ 으로 보냄)는 api 컨테이너로 넘긴다 (docker/nginx.conf)
 #   비루트(nginx 사용자, uid 101)로 8080 에서 연다. node·소스는 최종 이미지에 들어가지 않는다.
 
 # ---------------- 빌드 단계 ----------------

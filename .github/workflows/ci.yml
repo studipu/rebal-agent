@@ -29,13 +29,13 @@ jobs:
         env:
           POSTGRES_USER: rebal
           POSTGRES_PASSWORD: rebal
-          POSTGRES_DB: rebal
+          POSTGRES_DB: rebal_test   # 시험은 DB 를 비운다: conftest 가 _test 로 끝나는 DB 만 허용
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U rebal" --health-interval 2s --health-timeout 3s --health-retries 20
     env:
       REBAL_LLM_DISABLED: "1"   # CI 에서는 Claude API 를 부르지 않는다 (테스트는 가짜 함수 사용)
-      REBAL_DATABASE_URL: ${{ matrix.db == 'postgres' && 'postgresql+psycopg://rebal:rebal@localhost:5432/rebal' || '' }}
+      REBAL_DATABASE_URL: ${{ matrix.db == 'postgres' && 'postgresql+psycopg://rebal:rebal@localhost:5432/rebal_test' || '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6

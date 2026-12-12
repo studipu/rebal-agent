@@ -103,7 +103,8 @@ check "/app/favicon.svg → 200" bash -c '[[ "$(head -1 <<<"$0")" == *" 200"* ]]
 check "/app/favicon.svg → Content-Type: image/svg+xml" test "$(header_values content-type <<<"$FH")" = "image/svg+xml"
 check "없는 파일(/app/assets/nope.js) → 404" test "$(status /app/assets/nope.js)" = 404
 check "숨김 파일(/app/.env) → 404" test "$(status /app/.env)" = 404
-check "예전 화면 / → 200 (api 로 프록시)" test "$(status /)" = 200
+check "GET / → 307, Location /app/ (api 로 프록시, F8)" bash -c '[[ "$(curl -sS -o /dev/null -w "%{http_code} %{redirect_url}" "$0/")" == "307 $0/app/" ]]' "$BASE"
+check "예전 화면 파일(/static/app.js) → 404 (F8 에서 삭제)" test "$(status /static/app.js)" = 404
 
 echo "== 3. /app 보안 헤더 = rebal/web/app.py APP_SECURITY_HEADERS (값 전체, 양방향)"
 EXPECTED_JSON="$(dc exec -T api python -c 'import json; from rebal.web.app import APP_SECURITY_HEADERS as h; print(json.dumps(h))' | tr -d '\r')"

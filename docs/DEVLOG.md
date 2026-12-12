@@ -808,3 +808,19 @@ uv run pytest -q
 - 사용자 결정: 예약 브리핑도 내부 초안 유지(F3 의 "아침에 결재함" 설계를 바꿈). 학습용 펀드의 실제 종목코드는 유지하고 CLAUDE.md 에 예외 명시 — 공개 상장 종목코드·종목명만 허용, 보유 수량·가격·현금은 가상이며 가상임을 표시.
 - 남긴 것 (좋음): 승인자가 예약 초안을 직접 제출하면 그 사람은 결재에서 빠짐을 화면에 안내, 미확인 공시가 남은 채 결재할 때 경고, 검토 실패의 감사 기록.
 - 확인: SQLite **561 passed, 2 skipped**, PostgreSQL **562 passed, 1 skipped**, ruff·OpenAPI 일치, 프론트 lint·typecheck·Vitest 61·build, E2E PG(CI 조건) 10/10·SQLite 10/10.
+
+### 26. F8: 정리 (예전 화면 삭제, README·구조도, 시연 GIF) (2026-12-13)
+
+**무엇을**
+- 석윤: 예전 바닐라 화면(`rebal/web/static/`) 삭제. `/` 는 `/app/` 으로 **307** 리다이렉트(308 은 브라우저가 영구 기억 → 나중에 `/` 용도를 바꾸기 어려움), 리다이렉트에도 React 화면과 같은 보안 헤더. `python -m rebal.web` 은 `/app/` 을 연다. 시험은 보안 확인이 줄지 않게 바꿈(리다이렉트 헤더 전체 확인, `/static/…` 404·라우트 없음 확인 추가). compose_smoke 도 `/` 307·`/static/app.js` 404 확인으로.
+- 형록: README 전면 재구성 — 무엇 → 구조도(Mermaid 2개: 구성도, 결재 흐름) → Docker/로컬 빠른 시작 → 시험 → MCP → 폴더 → 문서 → 보안 원칙. 저장소를 스크래치에 새로 clone 해 README 대로 따라 해서 막힌 곳(Playwright 브라우저 설치, 빈 REBAL_HOME 은 `bootstrap-home` 필요)을 반영.
+- 홍택: 시연 GIF `docs/demo.gif`(28초, 4.2MB, 960px) — `frontend/demo/`(`npm run demo:record`). E2E 의 임시 DB·가짜 계정·가짜 DART 장치를 그대로 쓰고, 로그인은 API 로 해서 비밀번호 장면이 없다. 일반 E2E·CI 에는 포함되지 않음(타입 검사·lint 에는 포함).
+- 리드: CLAUDE.md 두 줄 — 웹 화면 주소(`/app/`, 빌드 필요), **PostgreSQL 시험은 시험 전용 DB `rebal_test` 로**.
+
+**발견: PG 시험 안내가 개발 DB 를 지우는 명령이었다 (형록)**
+- 시험(conftest)은 시작할 때 DB 를 비운다. 그런데 CLAUDE.md·README 의 안내는 개발 DB `rebal` 을 가리켰다. 팀은 각자 전용 DB(`rebal_seokyoon` 등)를 써서 실제로 지워진 적은 없지만, 문서대로 따라 하면 지워진다. 안내를 `rebal_test` 로 바꾸고 이유를 적음.
+
+- 경훈 리뷰 반영: (반드시) README 의 `reset_demo.sh` 에 "DB 를 모두 지움, `.env` 의 PG 도" 경고. (좋음) 문서만이 아니라 **코드로도** 막음 — `tests/conftest.py` 가 PostgreSQL 이면 DB 이름이 `_test` 로 끝날 때만 시험을 돌리고(허용 목록), host 없음·낯선 주소 옵션·PGDATABASE 등은 거절 (`tests/test_pg_test_guard.py` 17개). CI 의 시험 DB 도 `rebal_test` 로. 실제로 `rebal_demo` 를 가리키게 해 보니 시험이 시작 전에 멈추고 시연 DB 는 그대로임을 확인. README 관리자 설명(토큰 목록 보기만, 계정은 터미널에서 사람이), 설계 문서의 옛 문장, GIF 자막 ④(펀드 보유 종목) 수정 후 다시 녹화.
+- 팀 작업 DB 도 이제 `_test` 로 끝나야 한다 (예: `rebal_lead_test`).
+
+**확인**: SQLite **579 passed, 2 skipped**, PostgreSQL(`rebal_lead_test`) **580 passed, 1 skipped**, ruff·OpenAPI 일치, 프론트 lint·typecheck(demo 포함)·Vitest 61·build, E2E 10/10, `demo:record` 로 GIF 다시 만듦(4.3MB). compose 스모크는 실행 중인 시연 스택(8080)을 내리지 않으려고 로컬에서 돌리지 않음 → CI docker job 이 확인.

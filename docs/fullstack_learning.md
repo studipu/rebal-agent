@@ -316,7 +316,7 @@ uv run pytest -q                                 # 111 passed (SQLite)
 
 # PostgreSQL 로 같은 테스트 돌리기 (Docker Desktop 이 켜져 있어야 함)
 docker compose up -d db
-REBAL_DATABASE_URL=postgresql+psycopg://rebal:rebal@localhost:5432/rebal uv run pytest -q   # 111 passed
+REBAL_DATABASE_URL=postgresql+psycopg://rebal:rebal@localhost:5432/rebal_test uv run pytest -q   # 111 passed (F8 부터 시험 DB 는 _test 로 끝나야 함)
 
 # DB 안을 직접 들여다보기 (읽기만)
 docker compose exec db psql -U rebal -c '\dt'                      # 테이블 목록
@@ -909,8 +909,60 @@ npm run lint                                # ESLint
 - Docker(nginx 8080) 를 거친 E2E, 다른 탭 로그아웃, Claude Code(MCP) 연결 → 아직 사람이 확인 (test_plan 12절).
 - CI 의 pytest 시간 줄이기(시험용 비밀번호 해시를 가볍게) → 나중에.
 
-### F8. 정리 — *예정*
-- 배우는 것: 아키텍처를 그림 한 장과 3분 설명으로 정리하는 법.
+### F8. 정리 — *완료 (DEVLOG 26단계, 브랜치 `f8-finish`)*
+
+**한 문장 요약**: 처음 보는 사람이 **README 하나만 보고** 실행·시험·연결까지 할 수 있게 문서를 다시 쓰고, 화면을 React 하나로 정리하고(예전 화면 삭제), 구조도와 시연 GIF 로 "무엇을 만들었는지"를 한눈에 보이게 했다.
+
+**전과 후**
+
+| | F7 까지 | F8 |
+|---|---|---|
+| 화면 | 예전 화면(`/`) + React(`/app/`) 두 개 | React 하나. `/` 는 `/app/` 으로 보냄(307) |
+| README | 단계마다 덧붙인 설명, 낡은 문장(예전 화면·터미널 승인) | 처음 보는 사람 순서: 무엇 → 구조도 → Docker/로컬 빠른 시작 → 시험 → MCP → 폴더 → 문서 → 보안 |
+| 구조 설명 | 설계 문서 안의 글 | README 의 Mermaid 그림 2개 (구성도, 결재 흐름) |
+| 시연 | 사람이 화면을 직접 보여 줌 | `docs/demo.gif` (28초, 4.2MB) — `npm run demo:record` 로 다시 만들 수 있음 |
+| PG 시험 안내 | 개발 DB `rebal` 로 돌리라고 적혀 있었음 (시험이 DB 를 비움!) | 시험 전용 `rebal_test` |
+
+**3분 설명 (구조도를 보며)**
+1. 사람은 브라우저(React)로, 에이전트(Claude Code)는 MCP 서버를 거쳐 **같은 API v1** 을 부른다. 사람은 세션 쿠키 + CSRF 토큰, 에이전트는 토큰.
+2. API 는 실행 요청을 바로 처리하지 않고 **PostgreSQL 작업 큐**에 넣는다. 워커가 꺼내 단계(계산 → 한도 → 검증 → 주문지 → 메일)를 돌리고, 화면은 SSE 로 단계가 바뀌는 걸 본다.
+3. 숫자는 전부 코드가 만든다. 한도를 어기면 그 자리에서 멈춘다 — 에이전트도 우회할 수 없다.
+4. 결과는 **초안**일 뿐이다. 사람만, 그것도 작성자가 아닌 다른 사람만 승인할 수 있다(4-eyes). 승인 순간의 파일 지문을 기록해, 그 뒤 파일이 바뀌면 내보내기를 거절한다.
+5. 이 모든 것이 Docker Compose 4개 서비스(nginx·api·worker·db)로 한 번에 뜨고, CI 가 PR 마다 단위 시험·화면 시험·브라우저 E2E·컨테이너 점검을 돌린다.
+
+**지도 (읽는 순서)**
+1. `README.md` — 구조도 2개와 빠른 시작.
+2. `rebal/web/app.py` — `/` → `/app/` 리다이렉트(왜 308 이 아니라 307 인지 주석), React 화면 제공과 보안 헤더.
+3. `tests/test_frontend_serving.py` — 리다이렉트에도 보안 헤더가 붙는지, 예전 `/static/…` 이 404 인지.
+4. `frontend/demo/record.ts`, `playwright.config.ts`, `to-gif.mjs` — 시연 녹화. E2E 의 임시 DB·가짜 계정 장치를 그대로 쓰고, 로그인은 API 로 해서 비밀번호 입력 장면이 녹화되지 않는다.
+
+**직접 해 보기**
+```bash
+uv run python -m rebal.web --port 8766 --no-schedule   # (스크래치 REBAL_HOME 으로)
+curl -sI http://127.0.0.1:8766/ | grep -i -E "^(HTTP|location)"   # 307, location: /app/
+curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8766/static/app.js   # 404
+cd frontend && npm run build && npm run demo:record     # docs/demo.gif 다시 만들기 (1분 정도)
+```
+
+**망가뜨려 보기** (꼭 되돌리기)
+- `app.py` 의 리다이렉트 응답에서 보안 헤더를 빼기 → `test_root_redirects_to_app_with_security_headers` 실패.
+- `rebal/web/static/` 를 다시 만들어 파일 하나 넣기 → `test_legacy_static_files_are_gone` 실패 (지운 것이 다시 살아나지 않게).
+
+**스스로 확인 질문**
+- Q. 왜 예전 화면을 지금까지 남겨 두었다가 F8 에 지웠나?
+  A. React 화면이 모든 기능을 대신하고 E2E 로 확인될 때까지는 되돌아갈 길이 필요했다. 두 화면을 계속 두면 보안 헤더·권한 표시를 두 곳에서 맞춰야 해서 실수할 곳이 늘어난다.
+- Q. 307 과 308 의 차이는? 왜 307?
+  A. 둘 다 "다른 주소로 가라"이고 요청 방식(GET/POST)을 유지한다. 308 은 "영구"라 브라우저가 기억해 다음부터 서버에 묻지 않는다. 나중에 `/` 를 다른 용도로 쓰면 이미 들른 브라우저는 바뀐 걸 모른다. 그래서 임시(307)로 했다.
+- Q. README 의 "처음부터 실행 가능"을 어떻게 확인했나?
+  A. 저장소를 빈 폴더에 새로 clone 해서 README 순서대로만 따라 했다(스크래치 REBAL_HOME, 다른 포트). 막힌 곳 — 브라우저 설치 줄, 빈 REBAL_HOME 은 `bootstrap-home` 필요 — 을 README 에 반영했다. 로그인이 필요한 부분(계정 만들기)은 사람이 하는 일이라 안내만 했다.
+- Q. 시연 GIF 를 만들 때 비밀번호가 새지 않게 한 방법은?
+  A. 매번 새 임시 DB 와 무작위 가짜 계정(E2E 와 같은 시드), 로그인은 화면에 타이핑하지 않고 같은 브라우저에서 로그인 API 를 불러 쿠키만 받음, 비밀번호는 임시 폴더의 파일에서만 읽고 출력하지 않음. 녹화가 끝나면 임시 폴더와 함께 사라진다.
+- Q. 왜 GIF 를 CI 에서 만들지 않나?
+  A. 결과가 매번 바뀌는 큰 바이너리 파일이라, 기능이 바뀌어 화면이 달라졌을 때만 사람이 다시 만들어 커밋하는 게 맞다. 녹화 스크립트는 타입 검사·lint 에는 포함돼 깨지지 않는지 확인된다.
+
+**이번 단계에서 하지 않은 것**
+- 클라우드 배포 (설계 14장: 로그인·비용·DART 키 관리 결정이 먼저).
+- 사람이 확인할 것: Docker(8080)로 처음부터 띄워 시연 계정으로 로그인, MCP 토큰 연결, GitHub 에서 Mermaid 그림이 그려지는지.
 
 ---
 

@@ -8,7 +8,7 @@ import reactRefresh from "eslint-plugin-react-refresh";
 
 export default tseslint.config(
   // 검사하지 않는 곳: 빌드 결과, 설치한 패키지, 자동 생성 타입, 시험 결과 폴더
-  { ignores: ["dist", "node_modules", "src/api/schema.d.ts", "playwright-report", "test-results"] },
+  { ignores: ["dist", "node_modules", "src/api/schema.d.ts", "playwright-report", "test-results", "demo/out"] },
   {
     files: ["**/*.{ts,tsx}"],
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
@@ -24,13 +24,13 @@ export default tseslint.config(
   },
   // 시험·E2E 는 Node·테스트 전역(vi, expect 등)을 쓴다
   {
-    files: ["src/test/**/*.{ts,tsx}", "e2e/**/*.ts", "*.config.ts"],
+    files: ["src/test/**/*.{ts,tsx}", "e2e/**/*.ts", "demo/**/*.ts", "*.config.ts"],
     languageOptions: { globals: { ...globals.browser, ...globals.node, ...globals.vitest } },
     rules: { "react-refresh/only-export-components": "off" },
   },
   // 설정·도구 스크립트 (Node 에서 실행)
   {
-    files: ["*.js", "scripts/**/*.mjs"],
+    files: ["*.js", "scripts/**/*.mjs", "demo/**/*.mjs"],
     extends: [js.configs.recommended],
     languageOptions: { ecmaVersion: 2022, sourceType: "module", globals: globals.node },
   },

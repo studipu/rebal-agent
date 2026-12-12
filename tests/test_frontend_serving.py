@@ -1,7 +1,7 @@
 """F5: React 화면(/app/) 서빙과 OpenAPI 문서 내보내기.
 
 - frontend/dist 가 있으면 /app/ 아래로 정적 파일 + SPA fallback (파일이 아닌 경로는 index.html)
-- 없으면 "빌드하세요" 안내 404. /api·예전 화면 / 는 그대로
+- 없으면 "빌드하세요" 안내 404. / 는 /app/ 으로 307 (F8: 예전 바닐라 화면 삭제). /api 는 그대로
 - dist 밖의 파일은 경로 조작·심볼릭 링크로도 나가지 않는다. 숨김 파일도 안 낸다
 - 보안 헤더(CSP: 같은 출처 스크립트·스타일만)
 - scripts/export_openapi.py: 정렬된 JSON, --check 로 커밋된 파일과 비교
@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -47,8 +48,9 @@ def test_app_not_built_shows_build_hint(client, monkeypatch, tmp_path):
         r = client.get(path)
         assert r.status_code == 404 and "npm run build" in r.text
         assert "Content-Security-Policy" in r.headers
-    # 예전 화면과 API 는 그대로
-    assert client.get("/").status_code == 200 and "<html" in client.get("/").text.lower()
+    # 빌드가 없어도 / 는 /app/ 으로 보내고, 따라가면 같은 안내 404 (F8)
+    r = client.get("/")
+    assert r.status_code == 404 and "npm run build" in r.text and str(r.url).endswith("/app/")
     assert client.get("/api/v1/auth/me").status_code == 401
 
 
@@ -318,12 +320,12 @@ def test_api_responses_are_no_store(client, monkeypatch):
 
 
 def test_screen_files_are_not_forced_no_store(client, dist):
-    """화면 파일(/app/, 예전 /)은 그대로 (index.html 만 no-cache). no-store 는 API 에만."""
+    """화면 파일(/app/)은 그대로 (index.html 만 no-cache). no-store 는 API 에만."""
     assert client.get("/app/").headers["cache-control"] == "no-cache"
     assert "cache-control" not in client.get("/app/assets/main.js").headers
 
 
-# ---------------- F5 리뷰: 예전 run·숫자 표기·예전 화면 헤더 ----------------
+# ---------------- F5 리뷰: 예전 run·숫자 표기 / F8: 첫 주소 / ----------------
 
 def test_old_format_run_detail_is_200(client, home):
     """칸 일부가 없는 예전 형식 파일(F1 이전 run 등)이어도 상세가 응답 검증 500 없이 200 으로 그대로 나온다."""
@@ -401,10 +403,27 @@ def _json_roundtrip(text: str):
     return json.loads(text)
 
 
-def test_legacy_screen_has_minimal_security_headers(client):
-    for path in ("/", "/static/app.js"):
-        r = client.get(path)
-        assert r.status_code == 200, path
-        assert r.headers["x-frame-options"] == "DENY" and r.headers["x-content-type-options"] == "nosniff"
-        assert r.headers["content-security-policy"] == "frame-ancestors 'none'"  # 다른 CSP 지시는 넣지 않음
+def test_root_redirects_to_app_with_security_headers(client, dist):
+    """F8: 예전 화면을 지웠다. / 는 /app/ 으로 307 (308 은 브라우저가 오래 기억해서 쓰지 않음).
+    리다이렉트 응답에도 /app 과 같은 보안 헤더(CSP frame-ancestors 'none'·X-Frame-Options 등)를 붙인다."""
+    from rebal.web.app import APP_SECURITY_HEADERS
+
+    for method in ("get", "head"):
+        r = getattr(client, method)("/", follow_redirects=False)
+        assert r.status_code == 307 and r.headers["location"] == "/app/", method
+        for k, v in APP_SECURITY_HEADERS.items():
+            assert r.headers[k] == v, (method, k)
+    r = client.get("/")  # 따라가면 React 화면
+    assert r.status_code == 200 and 'id="root"' in r.text
+    assert r.headers["x-frame-options"] == "DENY" and "frame-ancestors 'none'" in r.headers["content-security-policy"]
     assert "x-frame-options" not in client.get("/api/v1/auth/me").headers  # API 는 그대로
+
+
+def test_legacy_static_files_are_gone(client):
+    """예전 화면 파일 주소는 더 이상 없다 (404). 패키지에도 static/ 폴더가 없다."""
+    from rebal.web import app as webapp
+
+    for path in ("/static", "/static/app.js", "/static/index.html", "/static/app.css"):
+        assert client.get(path).status_code == 404, path
+    assert not (Path(webapp.__file__).parent / "static").exists()
+    assert not any(r.path.startswith("/static") for r in webapp.app.routes if hasattr(r, "path"))

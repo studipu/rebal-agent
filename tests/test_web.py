@@ -116,9 +116,10 @@ def as_token(raw: str):
 # ---------------- 로그인 ----------------
 
 def test_index_page_has_no_secret(web):
-    """첫 화면은 로그인 없이 열리지만, 예전처럼 토큰을 심어 두지 않는다."""
-    r = web().get("/")
-    assert r.status_code == 200 and "rbl_" not in r.text
+    """첫 주소 / 는 로그인 없이 열리지만 React 화면(/app/)으로 보낼 뿐, 토큰 같은 비밀을 심지 않는다 (F8)."""
+    r = web().get("/", follow_redirects=False)
+    assert r.status_code == 307 and r.headers["location"] == "/app/"
+    assert "rbl_" not in r.text and "rbl_" not in r.headers["location"] and "set-cookie" not in r.headers
 
 
 def test_login_wrong_password_401(web):

@@ -82,7 +82,7 @@ def test_problem_json_shapes(api):
 
 def test_problem_json_only_under_v1(api):
     """problem+json 은 /api/v1 아래에만. 그 밖(화면 파일 등)은 FastAPI 기본 모양."""
-    r = api().get("/static/no-such-file.js")
+    r = api().get("/no-such-page.js")
     assert r.status_code == 404 and not r.headers["content-type"].startswith(PROBLEM)
     problem(api().get(f"{V1}/no-such-path"), 404)
 

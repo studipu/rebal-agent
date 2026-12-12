@@ -44,7 +44,7 @@ def main(argv=None) -> int:
 
     os.environ["REBAL_WEB_PORT"] = str(a.port)  # app 이 "자기 주소"(Origin 허용 목록)를 알 수 있게
     local = a.host in LOOPBACK
-    url = f"http://127.0.0.1:{a.port}"
+    url = f"http://127.0.0.1:{a.port}/app/"  # 화면은 React (/app/). / 도 여기로 보낸다
     if local:
         print(f"결재 데스크: {url}  (이 컴퓨터에서만 접속됩니다. 끄려면 Ctrl+C)")
     else:

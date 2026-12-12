@@ -238,7 +238,7 @@ def test_permission_table(role, action):
 
 
 def test_permissions_list_for_screen():
-    """화면에 주는 권한 목록: 세분된 run:* 와 묶음 이름 run 이 함께 있다 (예전 화면이 can("run") 을 본다)."""
+    """화면에 주는 권한 목록: 세분된 run:* 와 묶음 이름 run 이 함께 있다 (React 화면이 can("run") 을 본다)."""
     assert policy.permissions_of("scheduler") == ["run", "run:disclosure", "view"]
     assert "run" not in policy.permissions_of("viewer")
     with pytest.raises(ValueError):

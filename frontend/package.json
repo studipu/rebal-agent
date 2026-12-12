@@ -8,11 +8,12 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run --dir src",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p e2e",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p e2e && tsc --noEmit -p demo",
     "gen:api": "openapi-typescript src/api/openapi.json -o src/api/schema.d.ts",
     "gen:fonts": "node scripts/gen-fonts.mjs",
     "lint": "eslint .",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "demo:record": "rm -rf demo/out && playwright test -c demo/playwright.config.ts && node demo/to-gif.mjs"
   },
   "dependencies": {
     "@fontsource/ibm-plex-sans-kr": "^5.3.1",

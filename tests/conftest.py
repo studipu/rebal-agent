@@ -28,6 +28,39 @@ sys.path.insert(0, str(ROOT / "scripts"))
 os.environ["REBAL_HOME"] = tempfile.mkdtemp(prefix="rebal-test-default-")
 os.environ["REBAL_LLM_DISABLED"] = "1"
 
+# 안전망 (F8): PostgreSQL 로 돌릴 때 시험은 DB 를 통째로 비운다(session.reset_all).
+# 개발 DB(rebal)·시연 DB(rebal_demo)를 실수로 가리키면 지워지므로, 이름이 _test 로 끝나는 DB 만 허용한다
+# (허용 목록). DB 를 다른 곳에서 고르게 하는 libpq 설정(PGDATABASE 등)과 낯선 주소 옵션도 거절한다.
+PG_TEST_QUERY_KEYS = {"sslmode", "connect_timeout", "application_name"}
+PG_REDIRECT_ENV = ("PGDATABASE", "PGSERVICE", "PGSERVICEFILE", "PGOPTIONS")
+
+
+def pg_test_db_problem(url: str | None, env: dict) -> str | None:
+    """시험에 써도 되는 DB 주소면 None, 아니면 거절 이유."""
+    if not url:
+        return None
+    from sqlalchemy.engine import make_url
+
+    u = make_url(url)
+    if not u.drivername.startswith("postgresql"):
+        return None
+    if not (u.database or "").endswith("_test"):
+        return f"시험용 PostgreSQL DB 이름은 _test 로 끝나야 합니다 (지금: {u.database!r}). 시험은 DB 를 비웁니다."
+    if not u.host:
+        return "시험용 PostgreSQL 주소에 host 가 필요합니다."
+    extra = set(u.query) - PG_TEST_QUERY_KEYS
+    if extra:
+        return f"시험용 PostgreSQL 주소에 허용되지 않은 옵션: {sorted(extra)}"
+    bad = [k for k in PG_REDIRECT_ENV if env.get(k)]
+    if bad:
+        return f"PostgreSQL 시험 중에는 {bad} 를 설정하지 마세요 (다른 DB 로 연결될 수 있음)."
+    return None
+
+
+_pg_problem = pg_test_db_problem(os.environ.get("REBAL_DATABASE_URL"), dict(os.environ))
+if _pg_problem:
+    pytest.exit(_pg_problem, returncode=4)
+
 
 @pytest.fixture
 def home(tmp_path, monkeypatch):

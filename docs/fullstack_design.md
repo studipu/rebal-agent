@@ -56,7 +56,7 @@ fund_rebalancing/
 └── .github/workflows/ci.yml
 ```
 
-`rebal/web/`(현재 바닐라 화면)은 React 화면이 같은 기능을 갖추면 삭제한다.
+`rebal/web/` 의 예전 바닐라 화면은 React 화면이 같은 기능을 갖춘 뒤 F8 에서 삭제했다 (`/` 는 `/app/` 으로 307).
 
 ### 계층 규칙
 
