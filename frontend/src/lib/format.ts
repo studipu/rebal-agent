@@ -18,7 +18,7 @@ export const clock = (iso?: string | null) => {
 export const KIND: Record<string, string> = { disclosure: "공시 브리핑", rebalancing: "리밸런싱 주문" };
 
 export const STATE: Record<string, string> = {
-  pending_review: "결재 대기", approved: "승인", rejected: "반려", invalidated: "무효 (파일 변경)",
+  draft: "초안", pending_review: "결재 대기", approved: "승인", rejected: "반려", invalidated: "무효 (파일 변경)",
   blocked: "차단 (한도·검증)", in_progress: "작성 중",
   queued: "대기 중", running: "실행 중", refused: "차단 (한도·검증)", failed: "실패", exported: "내보냄",
   done: "끝남 (결재할 초안 없음)", incomplete: "미완료",
@@ -123,7 +123,7 @@ export const ACTOR: Record<string, string> = {
 };
 
 export const EVENT: Record<string, string> = {
-  draft_created: "초안 작성", approved: "승인", rejected: "반려", exported: "보관함으로 내보냄", invalidated: "무효 처리",
+  submitted: "결재 요청", draft_created: "초안 작성", approved: "승인", rejected: "반려", exported: "보관함으로 내보냄", invalidated: "무효 처리",
 };
 
 /** 점검 상세 한 줄 (서버 값 그대로, 비율은 한도 경계가 가려지지 않게 넷째 자리까지) */

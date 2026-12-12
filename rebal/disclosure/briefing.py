@@ -80,9 +80,15 @@ def compose(asof: str, analysis: dict, whys: dict[str, str], run_id: str) -> tup
     high = [i for i in items if i["importance"] == "high"]
     mid = [i for i in items if i["importance"] == "medium"]
     low = [i for i in items if i["importance"] == "low"]
-    title = f"[아침 브리핑] {asof} 관심 종목 공시 (중요 {len(high)}건 / 전체 {len(items)}건)"
+    fund = analysis["meta"].get("fund_snapshot")
+    target = fund["name"] + " 보유 종목" if fund else "관심 종목"
+    title = f"[아침 브리핑] {asof} {target} 공시 (중요 {len(high)}건 / 전체 {len(items)}건)"
     out = [f"# {title}", ""]
 
+    if fund:
+        out += [f"- 대상 펀드: {fund['name']} ({fund['fund_id']})",
+                f"- 보유 기준일: {fund['asof']} · 실제 종목코드, 가상 보유 수량·평가가격",
+                "- 비중은 해당 기준일의 가상 평가금액 기준이며 현재 시세가 아닙니다.", ""]
     out += ["## 중요 공시", ""]
     if not high:
         out += ["- 없음", ""]
@@ -113,5 +119,5 @@ def compose(asof: str, analysis: dict, whys: dict[str, str], run_id: str) -> tup
             f"- 분류: 규칙 {m['classify']['n_rule']}건 · LLM {m['classify']['n_llm']}건 · "
             f"미분류 {m['classify']['n_unclassified']}건",
             f"- run_id: {run_id}",
-            "- ※ 초안입니다. 담당자 승인 전 배포 금지."]
+            "- 내부 검토용 자료입니다. 검토 기록은 매매 승인이 아닙니다. 공식 배포가 필요한 경우 별도로 결재를 요청하세요."]
     return title, "\n".join(out) + "\n"

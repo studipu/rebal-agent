@@ -42,7 +42,7 @@ def _hashes(run_id: str, names: dict[str, str]) -> dict:
 # 문서를 바꾸지 않는 도구: 이 도구만 부른 사람은 "작성·수정 참여자"로 세지 않는다.
 # 여기에 없는 도구는 참여로 센다 (모르는 도구는 결재를 더 막는 쪽으로 — 안전한 방향).
 # service_base.TOOL_ACTIONS 에서 run 이 아닌 도구와 같아야 한다 (테스트가 확인).
-NOT_EDITING = {"read_portfolio", "get_run_status", "get_audit_log", "export_approved"}
+NOT_EDITING = {"review_disclosure", "read_portfolio", "get_run_status", "get_audit_log", "export_approved"}
 
 
 def read(run_id: str) -> dict | None:
@@ -68,7 +68,7 @@ def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
-def create_pending(run_id: str, files: dict[str, str], export_file: str) -> dict:
+def create_pending(run_id: str, files: dict[str, str], export_file: str, *, defer_review: bool = False) -> dict:
     """초안이 만들어지면 검토 대기로 둔다.
 
     files: 검토 대상 {이름: run 폴더 안 파일명}. 이 파일들의 해시를 고정한다.
@@ -91,7 +91,7 @@ def create_pending(run_id: str, files: dict[str, str], export_file: str) -> dict
         "on_behalf_of_id": on_behalf_of_id,
         "decided_by_id": None,
         "run_id": run_id,
-        "status": "pending_review",
+        "status": "draft" if defer_review else "pending_review",
         "file_names": files,
         "export_file": export_file,
         "files": _hashes(run_id, files),

@@ -124,7 +124,7 @@ def list_runs_page(kind: str | None = None, status: str | None = None, after: tu
 
 # run 상태값 (API 와 화면이 쓰는 이름). 앞의 둘은 "아직 진행 중", 나머지는 끝난 상태.
 ACTIVE_STATUSES = ("queued", "running")
-RUN_STATUSES = ACTIVE_STATUSES + ("refused", "failed", "done", "pending_review", "approved", "rejected", "invalidated",
+RUN_STATUSES = ACTIVE_STATUSES + ("draft", "refused", "failed", "done", "pending_review", "approved", "rejected", "invalidated",
                                   "exported", "incomplete")
 
 
@@ -574,3 +574,28 @@ def get_artifact(run_id: str, name: str) -> dict | None:
     with session_scope() as s:
         a = s.scalar(select(Artifact).where(Artifact.run_id == run_id, Artifact.name == name))
         return _artifact_dict(a) if a else None
+
+
+def submit_draft(run_id: str, files: dict, event: dict) -> bool:
+    """동시 제출도 한 번만 처리하며, 확인한 파일 지문의 초안만 제출한다."""
+    with session_scope() as s:
+        res = s.execute(update(Approval)
+                        .where(Approval.run_id == run_id, Approval.status == "draft",
+                               Approval.file_hashes == files)
+                        .values(status="pending_review"))
+        if res.rowcount != 1:
+            return False
+        ev = _event_row(event)
+        ev.run_id = run_id
+        s.add(ev)
+        sync_run_status(s, run_id)
+        return True
+
+
+def review_events(run_id: str) -> list[dict]:
+    with session_scope() as s:
+        rows = s.scalars(select(AuditEvent).where(AuditEvent.run_id == run_id,
+                                                AuditEvent.tool == "review_disclosure")
+                         .order_by(AuditEvent.id)).all()
+        users = _names(s, [e.actor_id for e in rows])
+        return [_audit_dict(e, users) for e in rows if not (e.result or {}).get("refused")]

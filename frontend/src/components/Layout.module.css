@@ -10,9 +10,7 @@
 .brand { display: flex; align-items: center; gap: var(--s3); color: var(--ink); text-decoration: none; }
 .brand:hover { color: var(--ink); }
 .brandMark {
-  display: grid; place-items: center; width: 34px; height: 34px;
-  border: 2px solid var(--seal); border-radius: 50%;
-  color: var(--seal); font: 700 17px/1 var(--doc);
+  display: block; width: 36px; height: 36px; flex: 0 0 36px;
 }
 .brandName { font: 600 17px/1.2 var(--doc); letter-spacing: -0.01em; }
 .navWrap { min-width: 0; }

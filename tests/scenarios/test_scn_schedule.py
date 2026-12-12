@@ -33,9 +33,10 @@ def test_s40_평일_0730에_예약이_돌면_브리핑_작업이_하나_생기�
 
     drain(clock)
     d = detail(v, rid)
-    assert d["status"] == PENDING
+    assert d["status"] == "draft"
     assert users_for(rid, "fetch_disclosures", asof="2026-12-07") == {"예약 실행"}  # 워커도 예약 계정 이름으로
-    # 예약 계정은 사람이 아니므로, 사람 승인자는 4-eyes 걸림 없이 결재할 수 있다
+    assert post(login("prep@test.local"), f"{API}/runs/{rid}/submit-review").status_code == 200
+    # 공식 배포를 요청한 작성자와 다른 사람이 결재한다
     assert decide(login("appr@test.local"), rid).status_code == 200
 
 
@@ -82,7 +83,20 @@ def test_s45_사용자가_예약과_같은_이름의_요청키를_먼저_써도_
 
     drain(clock)
     appr = login("appr@test.local")
-    assert detail(appr, made["run_id"])["status"] == PENDING
+    assert detail(appr, made["run_id"])["status"] == "draft"
+    assert post(prep, f"{API}/runs/{made['run_id']}/submit-review").status_code == 200
     cd = detail(appr, made["run_id"])["can_decide"]
     # 예약 브리핑은 '누가 시켰는지 기록 없음' 경고 대상이 아니다 (예약 실행 계정 자체가 책임 주체)
     assert cd == {"allowed": True, "reason": None, "warning": None}
+
+
+def test_scheduled_draft_submitter_cannot_approve(login, fake_dart, clock):
+    made = schedule_tick(kst(2026, 12, 7, 7, 30))
+    rid = made["run_id"]
+    drain(clock)
+    viewer = login("view@test.local")
+    assert post(viewer, f"{API}/runs/{rid}/submit-review").status_code == 403
+    appr = login("appr@test.local")
+    assert post(appr, f"{API}/runs/{rid}/submit-review").status_code == 200
+    assert detail(appr, rid)["can_decide"]["allowed"] is False
+    assert decide(appr, rid).status_code == 409

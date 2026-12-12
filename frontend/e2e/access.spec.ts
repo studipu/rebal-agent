@@ -12,7 +12,7 @@ test("E04 열람자에게는 실행 버튼이 잠겨 있고 이유가 보이며,
   for (const b of await buttons.all()) await expect(b).toBeDisabled();
   await expect(page.getByText(/역할은 .*권한이 없습니다/).first()).toBeVisible();
 
-  await nav.getByRole("link", { name: "공시 브리핑" }).click();
+  await nav.getByRole("link", { name: "펀드별 공시 검토" }).click();
   await expect(page.getByRole("button", { name: "공시 모아서 브리핑 만들기" })).toBeDisabled();
   await expect(page.getByText(/역할은 .*권한이 없습니다/).first()).toBeVisible();
 

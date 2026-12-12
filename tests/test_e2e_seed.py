@@ -332,7 +332,7 @@ def test_fake_dart_runs_disclosure_without_network(target, monkeypatch):
     while worker.run_once("e2e-test"):
         pass
     d = c.get(f"{V1}/runs/{rid}").json()
-    assert d["status"] == "pending_review", d
+    assert d["status"] == "draft", d
     assert d["disclosure"]["analysis"]["counts"]["high"] == 2  # 화면이 받는 요약
     from rebal.core import runs
 
@@ -466,7 +466,7 @@ def test_step_delay_runs_each_step_one_at_a_time(target, fresh_delay_log, monkey
         st = dict(steps)
         assert [n for n in names if st[n] == "running"] == [names[i]]
         assert all(st[n] == "done" for n in names[:i]) and all(st[n] == "pending" for n in names[i + 1:])
-    assert c.get(f"{V1}/runs/{rid}").json()["status"] == "pending_review"
+    assert c.get(f"{V1}/runs/{rid}").json()["status"] == ("draft" if kind == "disclosure" else "pending_review")
 
 
 def test_no_delay_env_means_no_sleep_in_pipeline(users, monkeypatch):

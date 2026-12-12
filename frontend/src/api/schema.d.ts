@@ -79,6 +79,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/disclosure-funds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Disclosure Funds
+         * @description 실제 종목 식별자를 쓰는 공시 검토용 학습 펀드 목록.
+         */
+        get: operations["disclosureFunds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/funds": {
         parameters: {
             query?: never;
@@ -185,6 +205,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runs/{run_id}/disclosures/{rcept_no}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Review Disclosure
+         * @description 공시 하나의 내부 검토 상태를 기록한다. 기록을 남기는 요청이라 CSRF 토큰·Origin 확인(writer)을 거친다.
+         */
+        post: operations["reviewDisclosure"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs/{run_id}/events": {
         parameters: {
             query?: never;
@@ -216,6 +256,26 @@ export interface paths {
          * @description 승인된 초안을 보관함(outbox)으로 내보낸다. 승인 전이거나 파일이 바뀌었으면 409.
          */
         post: operations["exportRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runs/{run_id}/submit-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit Review
+         * @description 작성자가 검토한 공시 초안을 결재 대기로 제출한다. 승인과는 별도 동작이다.
+         */
+        post: operations["submitReview"];
         delete?: never;
         options?: never;
         head?: never;
@@ -500,6 +560,68 @@ export interface components {
         /** DisclosureDetail */
         DisclosureDetail: {
             analysis?: components["schemas"]["AnalysisSummary"] | null;
+            fund?: components["schemas"]["DisclosureFund"] | null;
+            /** Items */
+            items?: components["schemas"]["DisclosureReviewItem"][];
+            /** Missing Companies */
+            missing_companies?: string[];
+        };
+        /** DisclosureFund */
+        DisclosureFund: {
+            /** Asof */
+            asof: string;
+            /** Cash Krw */
+            cash_krw: number;
+            /** Fund Id */
+            fund_id: string;
+            /** Is Demo */
+            is_demo: boolean;
+            /** Name */
+            name: string;
+            /** Nav Krw */
+            nav_krw: number;
+            /** Positions */
+            positions: components["schemas"]["FundHolding"][];
+            /** Source */
+            source: string;
+        };
+        /** DisclosureReviewIn */
+        DisclosureReviewIn: {
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "unreviewed" | "reviewed" | "follow_up";
+        };
+        /** DisclosureReviewItem */
+        DisclosureReviewItem: {
+            /** Category Name */
+            category_name: string;
+            /** Classified By */
+            classified_by: string;
+            /** Corp Name */
+            corp_name: string;
+            /** Corrected */
+            corrected: boolean;
+            /** History */
+            history: components["schemas"]["ReviewState"][];
+            holding?: components["schemas"]["FundHolding"] | null;
+            /** Importance */
+            importance: string;
+            /** Rcept Dt */
+            rcept_dt: string;
+            /** Rcept No */
+            rcept_no: string;
+            review: components["schemas"]["ReviewState"];
+            /** Title */
+            title: string;
+            /** Url */
+            url: string;
         };
         /**
          * DocumentOut
@@ -584,6 +706,21 @@ export interface components {
             reviewer?: string | null;
             /** Run Id */
             run_id: string;
+        };
+        /** FundHolding */
+        FundHolding: {
+            /** Name */
+            name: string;
+            /** Quantity */
+            quantity: number;
+            /** Stock Code */
+            stock_code: string;
+            /** Valuation Price Krw */
+            valuation_price_krw: number;
+            /** Value Krw */
+            value_krw: number;
+            /** Weight */
+            weight: number;
         };
         /**
          * FundSummary
@@ -811,6 +948,20 @@ export interface components {
             positions_after: components["schemas"]["PositionAfterRow"][];
             validation?: components["schemas"]["ValidationOut"] | null;
         };
+        /** ReviewState */
+        ReviewState: {
+            /** At */
+            at?: string | null;
+            /** By */
+            by?: string | null;
+            /** Comment */
+            comment: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "unreviewed" | "reviewed" | "follow_up";
+        };
         /**
          * RuleResult
          * @description 규칙 하나의 결과. details: 위반·경고 항목 (규칙마다 칸이 다름, 예: ticker·name·value·limit). severity 는 한도 규칙만.
@@ -868,7 +1019,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "queued" | "running" | "refused" | "failed" | "done" | "pending_review" | "approved" | "rejected" | "invalidated" | "exported" | "incomplete";
+            status: "draft" | "queued" | "running" | "refused" | "failed" | "done" | "pending_review" | "approved" | "rejected" | "invalidated" | "exported" | "incomplete";
             /** Steps */
             steps: components["schemas"]["StepOut"][];
         };
@@ -902,7 +1053,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "queued" | "running" | "refused" | "failed" | "done" | "pending_review" | "approved" | "rejected" | "invalidated" | "exported" | "incomplete";
+            status: "draft" | "queued" | "running" | "refused" | "failed" | "done" | "pending_review" | "approved" | "rejected" | "invalidated" | "exported" | "incomplete";
             /** Title */
             title: string;
         };
@@ -930,7 +1081,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "queued" | "running" | "refused" | "failed" | "done" | "pending_review" | "approved" | "rejected" | "invalidated" | "exported" | "incomplete";
+            status: "draft" | "queued" | "running" | "refused" | "failed" | "done" | "pending_review" | "approved" | "rejected" | "invalidated" | "exported" | "incomplete";
             /** Title */
             title: string;
         };
@@ -951,6 +1102,11 @@ export interface components {
              * @description 기준일. 공시 브리핑: 기본 오늘(한국 시각), 리밸런싱: 기본 시연 데이터 기준일. 'date' 로 보내도 된다
              */
             asof?: string | null;
+            /**
+             * Defer Review
+             * @description 공시 브리핑을 제출 전 초안으로 저장
+             */
+            defer_review?: boolean | null;
             /**
              * Fund Id
              * @example FUND-B
@@ -1340,6 +1496,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MeOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    disclosureFunds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DisclosureFund"][];
                 };
             };
             /** @description Unauthorized */
@@ -1839,6 +2065,83 @@ export interface operations {
             };
         };
     };
+    reviewDisclosure: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                rcept_no: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DisclosureReviewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
     streamRunEvents: {
         parameters: {
             query?: never;
@@ -1929,6 +2232,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExportOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    submitReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionOut"];
                 };
             };
             /** @description Unauthorized */

@@ -103,10 +103,11 @@ def test_s23_DART가_한_번_실패하면_다시_시도해_브리핑을_완성�
 
     drain(clock)
     d = detail(prep, rid)
-    assert d["status"] == PENDING, d
+    assert d["status"] == "draft", d
     assert fake_dart.failures == 1
     assert d["job"]["status"] == JOB_DONE and d["job"]["attempts"] == 2
     assert [s["name"] for s in d["steps"]] == DISCLOSURE_STEPS
+    assert post(prep, f"{API}/runs/{rid}/submit-review").status_code == 200
     assert decide(login("appr@test.local"), rid).status_code == 200
 
 

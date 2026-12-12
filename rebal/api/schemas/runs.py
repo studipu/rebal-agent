@@ -17,7 +17,7 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 from .common import AuditRecord, Loose, PersonRef
 
-RunStatus = Literal["queued", "running", "refused", "failed", "done", "pending_review", "approved", "rejected",
+RunStatus = Literal["draft", "queued", "running", "refused", "failed", "done", "pending_review", "approved", "rejected",
                     "invalidated", "exported", "incomplete"]
 StepStatus = Literal["pending", "running", "done", "refused", "failed", "skipped"]
 JobStatus = Literal["queued", "running", "done", "refused", "failed"]
@@ -32,6 +32,7 @@ class RunRequest(BaseModel):
                               description="기준일. 공시 브리핑: 기본 오늘(한국 시각), 리밸런싱: 기본 시연 데이터 기준일. "
                                           "'date' 로 보내도 된다")
     lookback_days: int | None = Field(None, ge=1, le=31)
+    defer_review: bool | None = Field(None, description="공시 브리핑을 제출 전 초안으로 저장")
 
 
 class RunAccepted(BaseModel):
@@ -231,8 +232,58 @@ class AnalysisSummary(Loose):
     counts: ImportanceCounts | None = None
 
 
+class FundHolding(BaseModel):
+    stock_code: str
+    name: str
+    quantity: int
+    valuation_price_krw: int
+    value_krw: int
+    weight: float
+
+
+class DisclosureFund(BaseModel):
+    fund_id: str
+    name: str
+    asof: str
+    cash_krw: int
+    nav_krw: int
+    is_demo: bool
+    source: str
+    positions: list[FundHolding]
+
+
+class ReviewState(BaseModel):
+    status: Literal["unreviewed", "reviewed", "follow_up"]
+    comment: str
+    by: str | None = None
+    at: str | None = None
+
+
+class DisclosureReviewItem(BaseModel):
+    rcept_no: str
+    corp_name: str
+    title: str
+    rcept_dt: str
+    url: str
+    importance: str
+    category_name: str
+    classified_by: str
+    corrected: bool
+    holding: FundHolding | None = None
+    review: ReviewState
+    history: list[ReviewState]
+
+
+class DisclosureReviewIn(BaseModel):
+    status: Literal["unreviewed", "reviewed", "follow_up"]
+    comment: str = Field("", max_length=2000)
+
+
 class DisclosureDetail(BaseModel):
     analysis: AnalysisSummary | None = None
+    fund: DisclosureFund | None = None
+    items: list[DisclosureReviewItem] = Field(default_factory=list)
+    missing_companies: list[str] = Field(default_factory=list)
 
 
 class DraftAttempt(Loose):

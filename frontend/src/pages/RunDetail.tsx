@@ -4,12 +4,15 @@ import { Link, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, V1 } from "../api/client";
 import type { ComplianceOut, RunDetail as Detail, Step, ValidationOut } from "../api/types";
+import { DisclosureReview } from "../components/DisclosureReview";
+import { SubmitBriefing } from "../components/BriefingReview";
 import { ApprovalPanel } from "../components/ApprovalPanel";
 import { AuditTable } from "../components/AuditTable";
 import { Loading, PageError, StateTag } from "../components/common";
 import { cx } from "../lib/ui";
 import { RunProgressView, RunSteps, useRunEvents } from "../components/RunProgress";
 import { Briefing } from "../lib/Briefing";
+import { OrderEmail } from "../lib/OrderEmail";
 import { ACTIVE, detailText, isBlocked, pct, stepsFromDetail, won } from "../lib/format";
 import ui from "../components/ui.module.css";
 import rp from "../components/RunProgress.module.css";
@@ -19,7 +22,7 @@ const DOWNLOADS = ["order_sheet.xlsx", "order_email.eml", "briefing.md", "compli
 
 const titleOf = (d: Detail) => {
   const meta = (d.run.meta ?? {}) as { fund_id?: string };
-  return d.kind === "disclosure" ? `관심 종목 공시 브리핑 ${d.run.asof}` : `${meta.fund_id ?? ""} 리밸런싱 주문 ${d.run.asof}`;
+  return d.kind === "disclosure" ? `${d.disclosure?.fund?.name ?? "관심 종목"} 공시 브리핑 ${d.run.asof}` : `${meta.fund_id ?? ""} 리밸런싱 주문 ${d.run.asof}`;
 };
 
 export function RunDetail() {
@@ -74,9 +77,9 @@ export function RunDetail() {
           </div>
         )}
       </div>
-      <div className={s.desk}>
+      <div className={d.kind === "disclosure" && d.status === "draft" ? s.docCol : s.desk}>
         <DocView d={d} />
-        <ApprovalPanel run={d} onChanged={refresh} />
+        {(d.kind !== "disclosure" || (d.approval && d.approval.status !== "draft")) && <ApprovalPanel run={d} onChanged={refresh} />}
       </div>
       {showSteps && <StaticSteps d={d} />}
       <section className={ui.block}>
@@ -157,6 +160,7 @@ function DocView({ d }: { d: Detail }) {
     if (doc?.kind !== "briefing")
       return (
         <div className={s.sheet}>
+          <DisclosureReview run={d} />
           <p className={ui.muted}>
             {["failed", "refused"].includes(d.status)
               ? "이 작업은 브리핑을 만들지 못하고 끝났습니다. 아래 실행 단계에서 사유를 확인하세요."
@@ -172,9 +176,11 @@ function DocView({ d }: { d: Detail }) {
             <strong>수집 후 분류 규칙이 바뀌었습니다.</strong>이 문서는 바뀐 규칙으로 다시 분석한 결과입니다.
           </div>
         )}
-        <p className={s.sheetLabel}>결재 대상 원문 · briefing.md</p>
+        <DisclosureReview run={d} />
+        <p className={s.sheetLabel}>내부 검토용 브리핑 · briefing.md</p>
         {/* 원문은 정해진 형식만 React 요소로 바꿔 보여 준다 (HTML 로 해석하지 않음) */}
         <Briefing text={doc.text} />
+        <SubmitBriefing run={d} />
       </article>
     );
   }
@@ -193,8 +199,8 @@ function DocView({ d }: { d: Detail }) {
         <article className={s.sheet}>
           <p className={s.sheetLabel}>결재 대상 원문 · 증권사 주문 메일 (order_email.eml)</p>
           <h2 className={s.mailSubject}>{doc.title}</h2>
-          {/* 보내는 글자 그대로 (줄바꿈 유지) */}
-          <pre className={s.mail}>{doc.text}</pre>
+          {/* 저장된 본문의 표만 표시 형식으로 변환. 다운로드 원문은 그대로 유지한다. */}
+          <OrderEmail text={doc.text} />
         </article>
       )}
       <section>

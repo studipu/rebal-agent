@@ -1,0 +1,19 @@
+# 공시 검토 학습용. 실제 종목 식별자 + 가상 수량·평가가격이며 실제 운용 펀드/시세가 아니다.
+# 리밸런싱 시연 FUND-A/B/C와는 별개다. 평가가격은 비중 계산 연습을 위한 입력값이다.
+funds:
+  - fund_id: LEARN-TECH
+    name: 기술주 학습 펀드
+    asof: '2026-12-10'
+    cash_krw: 10000000
+    positions:
+      - {stock_code: '005930', name: 삼성전자, quantity: 500, valuation_price_krw: 100000}
+      - {stock_code: '000660', name: SK하이닉스, quantity: 100, valuation_price_krw: 300000}
+      - {stock_code: '035420', name: NAVER, quantity: 50, valuation_price_krw: 200000}
+  - fund_id: LEARN-INDUSTRY
+    name: 산업주 학습 펀드
+    asof: '2026-12-10'
+    cash_krw: 20000000
+    positions:
+      - {stock_code: '005930', name: 삼성전자, quantity: 200, valuation_price_krw: 100000}
+      - {stock_code: '005380', name: 현대차, quantity: 200, valuation_price_krw: 200000}
+      - {stock_code: '373220', name: LG에너지솔루션, quantity: 50, valuation_price_krw: 400000}

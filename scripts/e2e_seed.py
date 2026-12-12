@@ -176,6 +176,12 @@ def seed() -> Path:
     (paths.config_dir() / "watchlist.yaml").write_text(
         "# E2E 시험용 가상 회사 (scripts/e2e_seed.py)\n" + yaml.safe_dump(e2e_fake.WATCHLIST, allow_unicode=True),
         encoding="utf-8")
+    (paths.config_dir() / "disclosure_funds.yaml").write_text(
+        "funds:\n  - fund_id: E2E-FUND\n    name: 시험 펀드\n    asof: '2026-01-01'\n"
+        "    cash_krw: 100000\n    positions:\n"
+        "      - {stock_code: '990010', name: 가상전자, quantity: 10, valuation_price_krw: 10000}\n"
+        "      - {stock_code: '990020', name: 가상바이오, quantity: 10, valuation_price_krw: 20000}\n",
+        encoding="utf-8")
     e2e_fake.marker_path().write_text("E2E 시험용 임시 폴더 (scripts/e2e_seed.py)\n", encoding="utf-8")
     session.engine()  # 스키마 최신으로
 

@@ -441,7 +441,7 @@ def test_scheduled_briefing_has_no_unattributed_warning(q, monkeypatch):
     made = schedule.tick(datetime(2026, 12, 7, 7, 40, tzinfo=queue.KST))
     while worker.run_once("w", now=T0):
         pass
-    assert repo.run_status(made["run_id"]) == "pending_review"
+    assert repo.run_status(made["run_id"]) == "draft"
     assert approval.read(made["run_id"])["unattributed_service"] is False
 
 

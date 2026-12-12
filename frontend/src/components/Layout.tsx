@@ -38,7 +38,7 @@ export function Layout() {
       <a className={s.skip} href="#main">본문으로 건너뛰기</a>
       <header className={s.side}>
         <NavLink className={s.brand} to="/inbox">
-          <span className={s.brandMark} aria-hidden="true">결</span>
+          <img className={s.brandMark} src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" width="36" height="36" />
           <span className={s.brandName}>결재 데스크</span>
         </NavLink>
         <nav aria-label="주 메뉴" className={s.navWrap}>
@@ -49,7 +49,7 @@ export function Layout() {
                 {n > 0 && <span className={s.count} aria-label={`내가 결재할 문서 ${n}건`}>{n}</span>}
               </NavLink>
             </li>
-            <li><NavLink to="/disclosure">공시 브리핑</NavLink></li>
+            <li><NavLink to="/disclosure">펀드별 공시 검토</NavLink></li>
             <li><NavLink to="/rebalancing">리밸런싱 주문</NavLink></li>
             <li><NavLink to="/audit">실행 기록</NavLink></li>
             {showTokens && <li><NavLink to="/tokens">{canIssue ? "내 에이전트 토큰" : "에이전트 토큰"}</NavLink></li>}

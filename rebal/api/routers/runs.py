@@ -18,12 +18,13 @@ from fastapi.responses import FileResponse, StreamingResponse
 
 from ...core import approval, paths, runs, tools
 from ...db import repo
+from ...disclosure import review as disclosure_review
 from ...jobs import service as jobs
 from .. import views
 from ..deps import Auth, viewer, writer
 from ..errors import Problem, service_call
 from ..schemas.common import PROBLEM_RESPONSES
-from ..schemas.runs import DecisionIn, DecisionOut, ExportOut, RunAccepted, RunDetail, RunPage, RunRequest
+from ..schemas.runs import DecisionIn, DecisionOut, DisclosureReviewIn, ExportOut, RunAccepted, RunDetail, RunPage, RunRequest
 
 router = APIRouter(prefix="/runs", tags=["runs"], responses=PROBLEM_RESPONSES)
 
@@ -51,7 +52,8 @@ def request_run(req: RunRequest, response: Response, a: Auth = Depends(writer),
     if req.kind == "rebalancing":
         params = {"fund_id": req.fund_id, **({"asof": req.asof.isoformat()} if req.asof else {})}
     else:
-        params = {"asof": req.asof.isoformat() if req.asof else None, "lookback_days": req.lookback_days}
+        params = {"asof": req.asof.isoformat() if req.asof else None, "lookback_days": req.lookback_days,
+                  "defer_review": req.defer_review is not False, "fund_id": req.fund_id}
     body, created = service_call(a, jobs.request_run, a.principal, req.kind, params, idempotency_key,
                                  actor=a.actor, actor_kw=False)
     if not created:
@@ -199,3 +201,19 @@ def export(run_id: str, a: Auth = Depends(writer)):
     if not r.get("exported"):
         raise Problem(409, r.get("reason") or "내보낼 수 없습니다.", "not-approved")
     return {"run_id": run_id, "exported": True, "file": Path(r["path"]).name, "reviewer": r.get("reviewer")}
+
+
+@router.post("/{run_id}/submit-review", response_model=DecisionOut)
+def submit_review(run_id: str, a: Auth = Depends(writer)):
+    """작성자가 검토한 공시 초안을 결재 대기로 제출한다. 승인과는 별도 동작이다."""
+    from ...disclosure.service import submit_briefing
+
+    _exists_or_404(run_id)
+    return service_call(a, submit_briefing, run_id)
+
+
+@router.post("/{run_id}/disclosures/{rcept_no}/review", response_model=DecisionOut)
+def review_disclosure(run_id: str, rcept_no: str, req: DisclosureReviewIn, a: Auth = Depends(writer)):
+    """공시 하나의 내부 검토 상태를 기록한다. 기록을 남기는 요청이라 CSRF 토큰·Origin 확인(writer)을 거친다."""
+    _exists_or_404(run_id)
+    return service_call(a, disclosure_review.record, run_id, rcept_no=rcept_no, status=req.status, comment=req.comment)
