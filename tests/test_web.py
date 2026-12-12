@@ -525,8 +525,9 @@ def test_disclosure_flow_via_web(web, monkeypatch):
     drain()
     d = get(c, f"/runs/{rid}").json()
     steps = {s["step"]: s for s in d["steps"]}
-    assert steps["analyzed"]["result"]["counts"]["high"] >= 1 and d["status"] == "pending_review"
+    assert steps["analyzed"]["result"]["counts"]["high"] >= 1 and d["status"] == "draft"
     assert d["document"]["kind"] == "briefing" and d["document"]["text"].startswith("# [아침 브리핑]")
+    assert post(c, f"/runs/{rid}/submit-review").status_code == 200
     # 브리핑도 같은 결재 게이트: 승인자가 결재하면 내보낼 수 있다
     assert decide(web("appr@test.local"), rid).status_code == 200
     assert post(c, f"/runs/{rid}/export").json()["exported"] is True

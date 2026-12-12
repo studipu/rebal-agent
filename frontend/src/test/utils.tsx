@@ -27,8 +27,8 @@ export function mockFetch(routes: Record<string, Handler>) {
 }
 
 export const users = {
-  preparer: { id: 1, name: "김작성", email: "w@example.test", role: "preparer", role_label: "작성자", is_service: false, permissions: ["view", "export", "run", "run:rebalancing", "run:disclosure"] },
-  approver: { id: 2, name: "이승인", email: "a@example.test", role: "approver", role_label: "승인자", is_service: false, permissions: ["view", "export", "run", "run:rebalancing", "run:disclosure", "decide"] },
+  preparer: { id: 1, name: "김작성", email: "w@example.test", role: "preparer", role_label: "작성자", is_service: false, permissions: ["view", "export", "review:disclosure", "run", "run:rebalancing", "run:disclosure"] },
+  approver: { id: 2, name: "이승인", email: "a@example.test", role: "approver", role_label: "승인자", is_service: false, permissions: ["view", "export", "review:disclosure", "run", "run:rebalancing", "run:disclosure", "decide"] },
   viewer: { id: 3, name: "최열람", email: "v@example.test", role: "viewer", role_label: "열람자", is_service: false, permissions: ["view"] },
 } satisfies Record<string, User>;
 

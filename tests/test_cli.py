@@ -103,7 +103,7 @@ def test_cli_brief_uses_same_pipeline(q, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "[공시 수집]" in out and "브리핑:" in out
     rid = next(r["run_id"] for r in repo.list_runs())
-    assert queue.latest_for_run(rid)["status"] == "done" and repo.run_status(rid) == "pending_review"
+    assert queue.latest_for_run(rid)["status"] == "done" and repo.run_status(rid) == "draft"
 
 
 def test_cli_timeout_tells_run_id_and_exits_1(q, monkeypatch, capsys):

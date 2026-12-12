@@ -229,8 +229,8 @@ def test_disclosure_tools(agent, monkeypatch):
     a = mcp_server.analyze_disclosures(rid)
     assert a["counts"]["high"] >= 1 and a["important"] and "figures" in a["important"][0]
     b = mcp_server.draft_briefing(rid)
-    assert b["status"] == "pending_review" and b["path"].endswith("/artifacts/briefing.md")
-    assert "웹 화면에서 결재" in b["next"]
+    assert b["status"] == "draft" and b["path"].endswith("/artifacts/briefing.md")
+    assert "공식 배포가 필요할 때만 결재 요청" in b["next"]
 
 
 # ---------------- 대기·연결 ----------------

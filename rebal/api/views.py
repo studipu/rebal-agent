@@ -57,7 +57,8 @@ def summary(meta: dict) -> dict:
         an = steps.get("analyzed") if isinstance(steps.get("analyzed"), dict) else {}
         counts = an.get("counts") or {}
         fetched = steps.get("fetched") if isinstance(steps.get("fetched"), dict) else {}
-        return {"title": f"관심 종목 공시 브리핑 {meta['asof']}",
+        target = (meta.get("fund_snapshot") or {}).get("name", "관심 종목")
+        return {"title": f"{target} 공시 브리핑 {meta['asof']}",
                 "facts": {"중요": counts.get("high"), "참고": counts.get("medium"), "새 공시": fetched.get("n_new")}}
     comp = steps.get("compliance") if isinstance(steps.get("compliance"), dict) else {}
     orders = read_csv(runs.run_dir(meta["run_id"]) / "orders.csv")
@@ -151,7 +152,11 @@ def run_detail(p: Principal, run_id: str) -> dict:
             "rebalancing": None, "disclosure": None}
     if kind == "disclosure":
         an = read_json(d / "analysis.json")
-        body["disclosure"] = {"analysis": {"meta": an["meta"], "counts": an["counts"]} if an else None}
+        from ..disclosure.review import items
+
+        body["disclosure"] = {"analysis": {"meta": an["meta"], "counts": an["counts"]} if an else None,
+                              "fund": meta.get("fund_snapshot"), "items": items(run_id),
+                              "missing_companies": (meta.get("steps", {}).get("fetched") or {}).get("missing", [])}
     else:
         body["rebalancing"] = {"orders": read_csv(d / "orders.csv"),
                                "positions_after": read_csv(d / "positions_after.csv"),

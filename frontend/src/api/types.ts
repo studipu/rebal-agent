@@ -38,3 +38,5 @@ export type RuleResult = S["RuleResult"];         // 점검 한 줄 (severity �
 export type ApprovalEvent = S["ApprovalEventOut"];
 export type DraftMeta = S["DraftMeta"];
 export type AnalysisSummary = S["AnalysisSummary"];
+export type DisclosureFund = S["DisclosureFund"];
+export type DisclosureReviewItem = S["DisclosureReviewItem"];

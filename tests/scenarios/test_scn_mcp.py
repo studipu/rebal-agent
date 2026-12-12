@@ -185,7 +185,9 @@ def test_s74_공시_브리핑도_에이전트가_요청하면_워커가_만들�
     rid = res["run_id"]
     assert not t.analyze_disclosures(rid).get("error")
     assert not t.draft_briefing(rid).get("error")
-    assert t.get_run_status(rid)["status"] == PENDING
+    st = t.get_run_status(rid)
+    assert st["status"] == "draft" and "공식 배포가 필요할 때만 결재 요청" in st["next"]
+    assert post(login("prep@test.local"), f"{API}/runs/{rid}/submit-review").status_code == 200
     assert decide(login("appr@test.local"), rid).status_code == 200
 
 

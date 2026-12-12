@@ -62,7 +62,7 @@ function Kyuljae({ run, stampNow }: { run: Run; stampNow: boolean }) {
   else
     cell = (
       <div className={cx(s.cell, s.wait)}>
-        <span className={s.waitText}>검토 대기</span>
+        <span className={s.waitText}>{a.status === "draft" ? "초안 · 제출 전" : "검토 대기"}</span>
       </div>
     );
   return (

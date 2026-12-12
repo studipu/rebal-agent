@@ -215,7 +215,7 @@ def test_to_number_handles_dash():
 def test_full_flow_template(dhome):
     f, a, b, _ = run_all()
     assert a["counts"] == {"high": 2, "medium": 1, "low": 2}
-    assert b["source"] == "template_fallback" and b["status"] == "pending_review"
+    assert b["source"] == "template_fallback" and b["status"] == "draft"
     body = (runs.run_dir(f["run_id"]) / "briefing.md").read_text(encoding="utf-8")
     assert "중요 2건 / 전체 5건" in body
     assert "| 희석률(%) | 20.00 |" in body
@@ -270,6 +270,7 @@ def test_rejected_briefing_disclosures_come_back(dhome, users):
     """반려된 브리핑의 공시는 다음 수집에 다시 올라온다. 승인 대기 중이면 올라오지 않는다."""
     f = run_all()[0]
     assert service.fetch_disclosures(date="2026-12-07", client=fixture_client())["n_new"] == 0  # pending
+    service.submit_briefing(f["run_id"])
     approval.decide(f["run_id"], "reject", by=users["approver"], comment="다시")
     again = service.fetch_disclosures(date="2026-12-07", client=fixture_client())
     assert again["n_new"] == f["n_new"]
@@ -305,6 +306,7 @@ def test_reanalysis_records_rules_actually_used(dhome):
 def test_briefing_needs_approval(dhome, users):
     f, _, _, _ = run_all()
     assert tools.export_approved(f["run_id"])["refused"]
+    service.submit_briefing(f["run_id"])
     approval.decide(f["run_id"], "approve", users["approver"])  # 초안은 작성자가 만들었으니 승인자는 결재 가능
     r = tools.export_approved(f["run_id"])
     assert r["exported"] and r["path"].endswith(".md")

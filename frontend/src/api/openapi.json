@@ -689,9 +689,183 @@
                 "type": "null"
               }
             ]
+          },
+          "fund": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DisclosureFund"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DisclosureReviewItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "missing_companies": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Companies",
+            "type": "array"
           }
         },
         "title": "DisclosureDetail",
+        "type": "object"
+      },
+      "DisclosureFund": {
+        "properties": {
+          "asof": {
+            "title": "Asof",
+            "type": "string"
+          },
+          "cash_krw": {
+            "title": "Cash Krw",
+            "type": "integer"
+          },
+          "fund_id": {
+            "title": "Fund Id",
+            "type": "string"
+          },
+          "is_demo": {
+            "title": "Is Demo",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "nav_krw": {
+            "title": "Nav Krw",
+            "type": "integer"
+          },
+          "positions": {
+            "items": {
+              "$ref": "#/components/schemas/FundHolding"
+            },
+            "title": "Positions",
+            "type": "array"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fund_id",
+          "name",
+          "asof",
+          "cash_krw",
+          "nav_krw",
+          "is_demo",
+          "source",
+          "positions"
+        ],
+        "title": "DisclosureFund",
+        "type": "object"
+      },
+      "DisclosureReviewIn": {
+        "properties": {
+          "comment": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Comment",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "unreviewed",
+              "reviewed",
+              "follow_up"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "DisclosureReviewIn",
+        "type": "object"
+      },
+      "DisclosureReviewItem": {
+        "properties": {
+          "category_name": {
+            "title": "Category Name",
+            "type": "string"
+          },
+          "classified_by": {
+            "title": "Classified By",
+            "type": "string"
+          },
+          "corp_name": {
+            "title": "Corp Name",
+            "type": "string"
+          },
+          "corrected": {
+            "title": "Corrected",
+            "type": "boolean"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewState"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "holding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FundHolding"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "importance": {
+            "title": "Importance",
+            "type": "string"
+          },
+          "rcept_dt": {
+            "title": "Rcept Dt",
+            "type": "string"
+          },
+          "rcept_no": {
+            "title": "Rcept No",
+            "type": "string"
+          },
+          "review": {
+            "$ref": "#/components/schemas/ReviewState"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rcept_no",
+          "corp_name",
+          "title",
+          "rcept_dt",
+          "url",
+          "importance",
+          "category_name",
+          "classified_by",
+          "corrected",
+          "review",
+          "history"
+        ],
+        "title": "DisclosureReviewItem",
         "type": "object"
       },
       "DocumentOut": {
@@ -973,6 +1147,44 @@
           "exported"
         ],
         "title": "ExportOut",
+        "type": "object"
+      },
+      "FundHolding": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "stock_code": {
+            "title": "Stock Code",
+            "type": "string"
+          },
+          "valuation_price_krw": {
+            "title": "Valuation Price Krw",
+            "type": "integer"
+          },
+          "value_krw": {
+            "title": "Value Krw",
+            "type": "integer"
+          },
+          "weight": {
+            "title": "Weight",
+            "type": "number"
+          }
+        },
+        "required": [
+          "stock_code",
+          "name",
+          "quantity",
+          "valuation_price_krw",
+          "value_krw",
+          "weight"
+        ],
+        "title": "FundHolding",
         "type": "object"
       },
       "FundSummary": {
@@ -1724,6 +1936,51 @@
         "title": "RebalancingDetail",
         "type": "object"
       },
+      "ReviewState": {
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By"
+          },
+          "comment": {
+            "title": "Comment",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "unreviewed",
+              "reviewed",
+              "follow_up"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "comment"
+        ],
+        "title": "ReviewState",
+        "type": "object"
+      },
       "RuleResult": {
         "additionalProperties": true,
         "description": "규칙 하나의 결과. details: 위반·경고 항목 (규칙마다 칸이 다름, 예: ticker·name·value·limit). severity 는 한도 규칙만.",
@@ -1919,6 +2176,7 @@
           },
           "status": {
             "enum": [
+              "draft",
               "queued",
               "running",
               "refused",
@@ -2044,6 +2302,7 @@
           },
           "status": {
             "enum": [
+              "draft",
               "queued",
               "running",
               "refused",
@@ -2150,6 +2409,7 @@
           },
           "status": {
             "enum": [
+              "draft",
               "queued",
               "running",
               "refused",
@@ -2223,6 +2483,18 @@
             ],
             "description": "기준일. 공시 브리핑: 기본 오늘(한국 시각), 리밸런싱: 기본 시연 데이터 기준일. 'date' 로 보내도 된다",
             "title": "Asof"
+          },
+          "defer_review": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "공시 브리핑을 제출 전 초안으로 저장",
+            "title": "Defer Review"
           },
           "fund_id": {
             "anyOf": [
@@ -3063,6 +3335,87 @@
         ]
       }
     },
+    "/api/v1/disclosure-funds": {
+      "get": {
+        "description": "실제 종목 식별자를 쓰는 공시 검토용 학습 펀드 목록.",
+        "operationId": "disclosureFunds",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DisclosureFund"
+                  },
+                  "title": "Response Disclosurefunds",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Disclosure Funds",
+        "tags": [
+          "misc"
+        ]
+      }
+    },
     "/api/v1/funds": {
       "get": {
         "description": "펀드별 현황 (비중 차이 등). 숫자는 업무 함수가 계산한 그대로.\n\nfund_id: FUND-A 같은 코드 또는 all (기본). asof: YYYY-MM-DD (기본: 시연 기준일). MCP 의 read_portfolio 가 쓴다.",
@@ -3689,6 +4042,113 @@
         ]
       }
     },
+    "/api/v1/runs/{run_id}/disclosures/{rcept_no}/review": {
+      "post": {
+        "description": "공시 하나의 내부 검토 상태를 기록한다. 기록을 남기는 요청이라 CSRF 토큰·Origin 확인(writer)을 거친다.",
+        "operationId": "reviewDisclosure",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "rcept_no",
+            "required": true,
+            "schema": {
+              "title": "Rcept No",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisclosureReviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Review Disclosure",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
     "/api/v1/runs/{run_id}/events": {
       "get": {
         "operationId": "streamRunEvents",
@@ -3855,6 +4315,94 @@
           }
         },
         "summary": "Export",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/v1/runs/{run_id}/submit-review": {
+      "post": {
+        "description": "작성자가 검토한 공시 초안을 결재 대기로 제출한다. 승인과는 별도 동작이다.",
+        "operationId": "submitReview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Submit Review",
         "tags": [
           "runs"
         ]

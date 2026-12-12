@@ -29,6 +29,7 @@ function server() {
     "GET /api/v1/runs?limit=50": () => json(200, empty),
     "GET /api/v1/runs?kind=rebalancing&limit=20": () => json(200, empty),
     "GET /api/v1/runs?kind=disclosure&limit=20": () => json(200, empty),
+    "GET /api/v1/disclosure-funds": () => json(200, [{ fund_id: "TEST", name: "시험 펀드", asof: "2026-01-01", cash_krw: 100, nav_krw: 1000, is_demo: true, source: "시험", positions: [] }]),
     "GET /api/v1/status": () => json(200, { dart_key: true, llm: false, model: "-" }),
     "GET /api/v1/funds": () => json(200, funds),
   });
@@ -40,7 +41,7 @@ describe("사이드바 메뉴: 토큰 메뉴는 실행할 수 있는 사람(내 
     server();
     renderApp(<Layout />, { user });
     const nav = screen.getByRole("navigation", { name: "주 메뉴" });
-    for (const name of ["결재함", "공시 브리핑", "리밸런싱 주문", "실행 기록"]) {
+    for (const name of ["결재함", "펀드별 공시 검토", "리밸런싱 주문", "실행 기록"]) {
       expect(nav).toHaveTextContent(name);
     }
     const want = expected[who];

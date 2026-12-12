@@ -93,7 +93,9 @@ def fetch_disclosures(date: str | None = None, lookback_days: int = 1, client=No
     """run_id: 워커가 실행할 때 API 가 미리 만들어 둔 run (없으면 새로 만든다)."""
     asof = paths.parse_asof(date) if date else today_kst()
     client = client or live_client()
-    wl = paths.load_yaml("watchlist.yaml")["companies"]
+    fund = runs.read_meta(run_id).get("fund_snapshot") if run_id else None
+    wl = ([{"stock_code": p["stock_code"], "name": p["name"]} for p in fund["positions"]]
+          if fund else paths.load_yaml("watchlist.yaml")["companies"])
     codes = dart.corp_codes(client)
     by_stock = dict(zip(codes["stock_code"], codes["corp_code"]))
     bgn, end = asof - timedelta(days=lookback_days), asof
@@ -101,11 +103,12 @@ def fetch_disclosures(date: str | None = None, lookback_days: int = 1, client=No
     run_id, d = runs.create(asof, "BRIEF", "disclosure", {
         "range": f"{bgn.isoformat()} ~ {end.isoformat()}",
         "watchlist": wl,
-        "watchlist_sha256": paths.sha256_file(paths.config_dir() / "watchlist.yaml"),
+        "watchlist_sha256": None if fund else paths.sha256_file(paths.config_dir() / "watchlist.yaml"),
+        "fund_snapshot": fund,
         "rules_sha256": paths.sha256_file(paths.config_dir() / "disclosure_rules.yaml"),
         "steps": {"fetched": True},
     }, run_id=run_id)
-    seen = load_seen()
+    seen = set() if fund else load_seen()
     all_items, missing, per_company = [], [], {}
     for c in wl:
         corp_code = by_stock.get(str(c["stock_code"]).zfill(6))
@@ -180,7 +183,7 @@ def analyze_disclosures(run_id: str, client=None, label_fn=None) -> dict:
     stored = [{**it, "extracted": _jsonable(it.get("extracted"))} for it in items]
     counts = {lvl: sum(1 for i in items if i["importance"] == lvl) for lvl in ("high", "medium", "low")}
     analysis = {"meta": {"n_companies": len(meta["watchlist"]), "range": meta["range"], "classify": cmeta,
-                         **rules_used},
+                         "fund_snapshot": meta.get("fund_snapshot"), **rules_used},
                 "counts": counts, "items": stored}
     runs.write_json(run_id, "analysis.json", analysis)
     runs.update_step(run_id, "analyzed", {"counts": counts, **cmeta, **rules_used})
@@ -195,7 +198,7 @@ def analyze_disclosures(run_id: str, client=None, label_fn=None) -> dict:
 
 
 @audited("draft_briefing", action="run:disclosure")
-def draft_briefing(run_id: str, llm_fn=None) -> dict:
+def draft_briefing(run_id: str, llm_fn=None, *, defer_review: bool = True) -> dict:
     meta = runs.read_meta(run_id)
     if "analyzed" not in meta.get("steps", {}):
         raise Refused("분석 결과가 없음. analyze_disclosures(run_id)가 먼저 성공해야 함")
@@ -222,12 +225,45 @@ def draft_briefing(run_id: str, llm_fn=None) -> dict:
     dmeta = {"items": metas, "n_llm": sources.count("llm"), "n_template": sources.count("template_fallback"),
              "rejections": sum(m["rejections"] for m in metas.values())}
     runs.write_json(run_id, "draft_meta.json", dmeta)
-    appr = approval.create_pending(run_id, {"briefing": "briefing.md"}, export_file="briefing.md")
-    mark_seen((i["rcept_no"] for i in analysis["items"]), run_id)
+    appr = approval.create_pending(run_id, {"briefing": "briefing.md"}, export_file="briefing.md",
+                                   defer_review=defer_review)
+    if not meta.get("fund_snapshot"):
+        mark_seen((i["rcept_no"] for i in analysis["items"]), run_id)
+    next_action = ("웹에서 공시별 확인 완료 또는 추가 검토 필요를 기록하세요. 공식 배포 시에만 결재를 요청하세요."
+                   if defer_review else "승인자가 웹 화면에서 결재하세요.")
     source = "llm" if sources and all(s == "llm" for s in sources) else (
         "template_fallback" if sources and not any(s == "llm" for s in sources) else ("mixed" if sources else "none"))
     runs.update_step(run_id, "briefing_draft", {"source": source, "rejections": dmeta["rejections"]})
     return {"run_id": run_id, "path": str(d / "briefing.md"), "title": title, "source": source,
             "rejections": dmeta["rejections"], "status": appr["status"],
-            "next": f"승인자가 웹 화면에서 결재하거나 터미널에서: "
-                    f"uv run python -m rebal.approval approve {run_id} --email <승인자 이메일>"}
+            "next": next_action}
+
+
+@audited("submit_briefing", action="run:disclosure")
+def submit_briefing(run_id: str) -> dict:
+    """작성자가 확인한 웹 초안을 결재 대기로 올린다 (승인은 하지 않는다)."""
+    from ..auth import policy, principal
+
+    p = principal.current()
+    data = approval.read(run_id)
+    if not data or runs.read_meta(run_id).get("kind") != "disclosure":
+        raise approval.ApprovalError("제출할 공시 브리핑 초안이 없습니다.")
+    requester = repo.get_user(data.get("requested_by_id")) if data.get("requested_by_id") else None
+    scheduled = requester and requester["role"] == "scheduler" and not data.get("on_behalf_of_id")
+    if p.is_service or (not scheduled and p.user_id not in {data.get("requested_by_id"), data.get("on_behalf_of_id")}):
+        raise policy.PermissionDenied("브리핑을 요청한 작성자만 결재 대기에 올릴 수 있습니다.")
+    if data["status"] == "pending_review":
+        return {"run_id": run_id, "status": "pending_review"}
+    if data["status"] != "draft" or repo.run_status(run_id) != "draft":
+        raise approval.ApprovalError("생성이 완료된 초안만 제출할 수 있습니다.")
+    actual = {k: paths.sha256_file(runs.run_dir(run_id) / name)
+              for k, name in data["file_names"].items() if (runs.run_dir(run_id) / name).exists()}
+    if actual != data["files"] or len(actual) != len(data["file_names"]):
+        raise approval.ApprovalError("초안 파일이 변경되거나 없습니다. 다시 생성해 확인하세요.")
+    event = {"at": datetime.now().isoformat(timespec="seconds"), "event": "submitted",
+             "by": p.name, "by_id": p.user_id, "channel": "web"}
+    if not repo.submit_draft(run_id, data["files"], event):
+        latest = approval.read(run_id)
+        if not latest or latest["status"] != "pending_review":
+            raise approval.ApprovalError("초안 상태가 바뀌었습니다. 새로 고쳐 확인하세요.")
+    return {"run_id": run_id, "status": "pending_review"}

@@ -40,7 +40,18 @@ def _params(kind: str, params: dict, at: datetime) -> tuple[dict, date, str, dic
         days = int(params.get("lookback_days") or 1)
         if not 1 <= days <= 31:
             raise ValueError("lookback_days 는 1~31")
-        return {"asof": asof.isoformat(), "lookback_days": days}, asof, "BRIEF", {"lookback_days": days}
+        clean = {"asof": asof.isoformat(), "lookback_days": days}
+        clean["defer_review"] = params.get("defer_review", True) is not False
+        meta = {"lookback_days": days}
+        if params.get("fund_id"):
+            from ..disclosure.portfolios import snapshot
+
+            fund = snapshot(params["fund_id"])
+            if date.fromisoformat(fund["asof"]) > asof:
+                raise ValueError("공시 기준일보다 미래의 보유 내역은 사용할 수 없습니다")
+            clean["fund_snapshot"] = fund
+            meta["fund_snapshot"] = fund
+        return clean, asof, "BRIEF", meta
     raise ValueError(f"모르는 업무 종류: {kind}")
 
 

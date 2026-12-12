@@ -10,6 +10,7 @@ from ..deps import Auth, viewer
 from ..errors import service_call
 from ..schemas.common import PROBLEM_RESPONSES
 from ..schemas.misc import AuditOut, FundsOut, StatusOut
+from ..schemas.runs import DisclosureFund
 from ..views import with_tz
 
 router = APIRouter(tags=["misc"], responses=PROBLEM_RESPONSES)
@@ -44,3 +45,11 @@ def status(a: Auth = Depends(viewer)):
 
     # E2E 시험의 가짜 DART(rebal/disclosure/e2e_fake.py)가 켜져 있으면 화면이 공시 실행 단추를 열 수 있게 true
     return {"dart_key": bool(dart.api_key()) or e2e_fake.active(), "llm": llm._has_credentials(), "model": llm.model_name()}
+
+
+@router.get("/disclosure-funds", response_model=list[DisclosureFund])
+def disclosure_funds(a: Auth = Depends(viewer)):
+    """실제 종목 식별자를 쓰는 공시 검토용 학습 펀드 목록."""
+    from ...disclosure.portfolios import list_funds
+
+    return service_call(a, list_funds, actor_kw=False)

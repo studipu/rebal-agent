@@ -60,6 +60,8 @@ NO_TOKEN = {"error": True, "type": "NoToken",
             "message": "웹 화면 '내 에이전트 토큰'에서 발급해 .env 의 REBAL_AGENT_TOKEN 에 넣으세요"}
 SERVER_RAN = "서버(워커)가 단계를 순서대로 이미 실행했다. 이 도구는 다시 실행하지 않고 서버가 기록한 결과를 돌려준다."
 APPROVE_NEXT = "승인자가 웹 화면에서 결재한다 (에이전트는 결재할 수 없음). 결재 뒤 내보내기 요청이 있으면 export_approved(run_id)."
+DRAFT_NEXT = ("내부 검토용 초안. 웹에서 공시별 검토를 기록하세요. 공식 배포가 필요할 때만 결재 요청 "
+              "(브리핑을 요청한 사람이 웹에서 올린다. 에이전트는 제출·결재할 수 없음).")
 
 _client: ApiClient | None = None
 
@@ -328,9 +330,9 @@ def analyze_disclosures(run_id: str) -> dict:
 
 @mcp.tool()
 def draft_briefing(run_id: str) -> dict:
-    """아침 브리핑 초안(markdown) 결과. 서버가 승인 상태를 pending_review로 둔다. 배포하지 않는다."""
+    """내부 검토용 브리핑 결과. 공시별 검토는 웹에서, 공식 배포 결재는 필요할 때만 요청한다."""
     def go(c: ApiClient) -> dict:
-        out, d = _step_result(c, run_id, "briefing_draft", APPROVE_NEXT)
+        out, d = _step_result(c, run_id, "briefing_draft", DRAFT_NEXT)
         if not out.get("refused"):
             out["path"] = _artifact_url(c, d, "briefing.md")
             out["status"] = (d.get("approval") or {}).get("status")
@@ -354,6 +356,8 @@ def get_run_status(run_id: str) -> dict:
                "files": [a["name"] for a in d.get("artifacts") or []]}
         if d["status"] == "pending_review":
             out["next"] = APPROVE_NEXT
+        elif d["status"] == "draft":
+            out["next"] = DRAFT_NEXT
         elif d["status"] in ACTIVE:
             out["next"] = "서버가 실행 중: 잠시 뒤 다시 확인"
         return out

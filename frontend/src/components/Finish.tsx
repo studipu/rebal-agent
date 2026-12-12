@@ -7,6 +7,7 @@ import ui from "./ui.module.css";
 export function FinishLinks({ kind, runId, status, steps }: { kind: string; runId: string; status: string; steps: Record<string, Step> }) {
   const to = `/runs/${encodeURIComponent(runId)}`;
   const sec = cx(ui.btn, ui.secondary);
+  if (status === "draft") return <span className={ui.muted}>브리핑 초안이 완성됐습니다. 아래에서 내용을 확인해 주세요.</span>;
   if (status === "pending_review")
     return (
       <>

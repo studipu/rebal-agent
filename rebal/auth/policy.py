@@ -27,8 +27,8 @@ _RUN_ALL = frozenset(f"run:{k}" for k in RUN_KINDS)
 
 PERMISSIONS: dict[str, frozenset[str]] = {
     "viewer": frozenset({"view"}),
-    "preparer": frozenset({"view", "export"}) | _RUN_ALL,
-    "approver": frozenset({"view", "decide", "export"}) | _RUN_ALL,
+    "preparer": frozenset({"view", "export", "review:disclosure"}) | _RUN_ALL,
+    "approver": frozenset({"view", "decide", "export", "review:disclosure"}) | _RUN_ALL,
     "admin": frozenset({"view", "admin"}),
     "agent": frozenset({"view", "export"}) | _RUN_ALL,  # 에이전트·스크립트: 초안까지만
     "scheduler": frozenset({"view", "run:disclosure"}),  # 예약 실행: 아침 공시 브리핑 초안만 (F3)

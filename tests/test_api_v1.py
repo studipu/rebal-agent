@@ -483,3 +483,46 @@ def test_run_status_is_running_while_worker_runs_steps(api, monkeypatch):
     assert seen["status"] == "running" and seen["db"] == "running", seen
     assert seen["steps"]["computed"] == "done" and seen["steps"]["compliance"] == "running", seen
     assert prep.get(f"{V1}/runs/{rid}").json()["status"] == "pending_review"
+
+
+def test_briefing_preview_then_submit(api, monkeypatch):
+    from test_disclosure import fixture_client
+
+    from rebal.core import paths, runs
+    from rebal.disclosure import dart
+
+    (paths.config_dir() / "watchlist.yaml").write_text(
+        "companies:\n  - stock_code: '111110'\n    name: 테스트전자\n", encoding="utf-8")
+    monkeypatch.setenv("DART_API_KEY", "test-only")
+    monkeypatch.setattr(dart, "DartClient", lambda *a, **kw: fixture_client())
+    prep = api("prep@test.local")
+    appr = api("appr@test.local")
+    viewer = api("view@test.local")
+    r = post(prep, "/runs", {"kind": "disclosure", "asof": "2026-12-07", "defer_review": True})
+    rid = r.json()["run_id"]
+    # 워커 실행 전에는 제출 불가
+    problem(post(prep, f"/runs/{rid}/submit-review"), 409)
+    worker.run_once("preview-test")
+    detail = prep.get(f"{V1}/runs/{rid}").json()
+    assert detail["status"] == "draft", detail
+    assert detail["document"]["kind"] == "briefing"
+    assert not detail["can_decide"]
+    assert not prep.get(f"{V1}/runs?status=pending_review").json()["items"]
+    problem(post(appr, f"/runs/{rid}/approval", {"decision": "approve"}), 409)
+    problem(post(viewer, f"/runs/{rid}/submit-review"), 403)
+    problem(post(appr, f"/runs/{rid}/submit-review"), 403)
+    # 변경된 원문은 제출하지 않음
+    file = runs.run_dir(rid) / "briefing.md"
+    original = file.read_bytes()
+    file.write_bytes(original + b"changed")
+    problem(post(prep, f"/runs/{rid}/submit-review"), 409)
+    file.write_bytes(original)
+    for _ in range(2):
+        r = post(prep, f"/runs/{rid}/submit-review")
+        assert r.status_code == 200, r.text
+    detail = prep.get(f"{V1}/runs/{rid}").json()
+    assert detail["status"] == "pending_review"
+    assert sum(e["event"] == "submitted" for e in detail["approval"]["history"]) == 1
+    problem(post(prep, f"/runs/{rid}/approval", {"decision": "approve"}), 403)
+    assert post(appr, f"/runs/{rid}/approval", {"decision": "approve"}).status_code == 200
+    problem(post(prep, f"/runs/{rid}/submit-review"), 409)

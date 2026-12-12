@@ -90,7 +90,8 @@ def _analyze(job):
 
 
 def _draft(job):
-    return _ds().draft_briefing(job["run_id"], actor=_actor(job))
+    kwargs = {"defer_review": job["payload"]["params"].get("defer_review", True)}
+    return _ds().draft_briefing(job["run_id"], actor=_actor(job), **kwargs)
 
 
 STEPS: dict[str, list[tuple[str, Callable[[dict], dict]]]] = {
