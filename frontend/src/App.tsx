@@ -3,7 +3,7 @@
    로그인하지 않았으면 /app/login 으로 보내고, 로그인하면 원래 가려던 화면으로 돌아간다. */
 import type { ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { useAuth } from "./auth/AuthContext";
+import { useAuth } from "./auth/context";
 import { Layout } from "./components/Layout";
 import { Loading, ToastProvider } from "./components/common";
 import { Audit } from "./pages/Audit";

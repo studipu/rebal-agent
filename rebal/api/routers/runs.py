@@ -97,7 +97,18 @@ def _sse(event: str, data: dict) -> str:
 
 
 def _snapshot(run_id: str) -> tuple[list[dict], str | None]:
-    return views.with_tz([views.step_view(s) for s in repo.list_steps(run_id)]), repo.run_status(run_id)
+    """단계 목록과 run 상태를 같은 시점에서 (한 세션) 읽는다. 따로 읽으면 그 사이에 상태가 바뀌어 섞일 수 있다."""
+    steps, status = repo.run_progress(run_id)
+    return views.with_tz([views.step_view(s) for s in steps]), status
+
+
+def _step_changes(steps: list[dict], sent_steps: dict[str, dict]) -> list[str]:
+    out = []
+    for s in steps:
+        if sent_steps.get(s["step"]) != s:
+            sent_steps[s["step"]] = s
+            out.append(_sse("step", s))
+    return out
 
 
 async def run_events(request: Request, run_id: str):
@@ -114,11 +125,7 @@ async def run_events(request: Request, run_id: str):
     yield "retry: 3000\n\n"  # 연결이 끊기면 3초 뒤 다시 연결하라고 브라우저에 알림
     while True:
         steps, status = await run_in_threadpool(_snapshot, run_id)
-        out = []
-        for s in steps:
-            if sent_steps.get(s["step"]) != s:
-                sent_steps[s["step"]] = s
-                out.append(_sse("step", s))
+        out = _step_changes(steps, sent_steps)
         if status != sent_status:
             if sent_status == "queued" and status not in repo.ACTIVE_STATUSES:
                 out.append(_sse("run", {"run_id": run_id, "status": "running"}))
@@ -129,6 +136,10 @@ async def run_events(request: Request, run_id: str):
         if out:
             last_out = time.monotonic()
         if status not in repo.ACTIVE_STATUSES:
+            # 닫기 직전에 단계 목록을 한 번 더 읽어, 그 사이 바뀐 단계가 있으면 먼저 보낸다 (화면이 마지막 상태를 갖도록)
+            latest, _ = await run_in_threadpool(_snapshot, run_id)
+            for chunk in _step_changes(latest, sent_steps):
+                yield chunk
             yield _sse("done", {"run_id": run_id, "status": status})
             return
         now = time.monotonic()

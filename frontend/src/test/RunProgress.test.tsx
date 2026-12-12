@@ -1,5 +1,5 @@
 // 진행 소식(SSE): 가짜 EventSource 로 step·done 소식을 보내면 단계 표시가 바뀌고, 끝나면 연결을 닫는다
-import { act, screen } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import { useRunEvents, RunProgressView } from "../components/RunProgress";
 import { json, mockFetch, renderApp } from "./utils";
 
@@ -77,4 +77,58 @@ test("화면을 떠나면 연결을 닫는다 (연결이 쌓이지 않게)", () 
   const es = FakeES.all[0]!;
   unmount();
   expect(es.readyState).toBe(FakeES.CLOSED);
+});
+
+test("서버가 마지막 단계를 '실행 중'인 채로 done 을 보내도, 문서 정보를 한 번 다시 받아 최종 상태로 맞춘다", async () => {
+  const final = [
+    step("computed", "done", 1, { n_orders: 3 }),
+    step("compliance", "done", 2, { passed: true }),
+    step("validation", "done", 3, { passed: true }),
+    step("order_sheet", "done", 4),
+    step("email_draft", "done", 5, { source: "template", rejections: 0 }),
+  ];
+  const fetch = mockFetch({ "GET /api/v1/runs/R7": () => json(200, { run_id: "R7", status: "pending_review", steps: final, job: null }) });
+  const done = vi.fn();
+  renderApp(<Probe runId="R7" onFinish={done} />);
+  const es = FakeES.all[0]!;
+  act(() => {
+    for (const st of final.slice(0, 4)) es.emit("step", st);
+    es.emit("step", step("email_draft", "running", 5));  // 마지막 단계가 실행 중인 채로
+  });
+  expect(li("증권사 메일 초안")).toHaveAttribute("data-s", "running");
+
+  await act(async () => es.emit("done", { run_id: "R7", status: "pending_review" }));
+  await waitFor(() => expect(li("증권사 메일 초안")).toHaveAttribute("data-s", "done"));
+  expect(screen.getByText("문장 출처 템플릿 (Claude 사용 불가), 반려 0회")).toBeInTheDocument();
+  expect(done).toHaveBeenCalledWith("pending_review", expect.objectContaining({ email: expect.objectContaining({ status: "done" }) }));
+  // 다시 묻는 것은 한 번뿐
+  expect(fetch.mock.calls.filter(([u]) => String(u) === "/api/v1/runs/R7")).toHaveLength(1);
+});
+
+test("이미 끝난 문서: done 이 두 번 오거나 연결 오류가 나도 다시 묻는 것은 한 번뿐 (반복 없음)", async () => {
+  const fetch = mockFetch({ "GET /api/v1/runs/R8": () => json(200, { run_id: "R8", status: "refused", steps: [step("computed", "done", 1)], job: null }) });
+  renderApp(<Probe runId="R8" />);
+  const es = FakeES.all[0]!;
+  await act(async () => {
+    es.emit("step", step("computed", "done", 1));
+    es.emit("done", { run_id: "R8", status: "refused" });
+    es.emit("done", { run_id: "R8", status: "refused" });
+    es.onerror?.();  // 닫힌 뒤의 오류 알림
+  });
+  await waitFor(() => expect(screen.getByText("차단 (한도·검증)")).toBeInTheDocument());
+  expect(fetch.mock.calls.filter(([u]) => String(u) === "/api/v1/runs/R8")).toHaveLength(1);
+  expect(FakeES.all).toHaveLength(1);  // 새 연결을 스스로 열지 않음
+});
+
+test("다시 받기에 실패해도 받은 소식 그대로 끝낸다", async () => {
+  mockFetch({});  // 문서 정보 404
+  const done = vi.fn();
+  renderApp(<Probe runId="R6" onFinish={done} />);
+  const es = FakeES.all[0]!;
+  await act(async () => {
+    es.emit("step", step("computed", "done", 1, { n_orders: 1 }));
+    es.emit("done", { run_id: "R6", status: "pending_review" });
+  });
+  await waitFor(() => expect(done).toHaveBeenCalledWith("pending_review", expect.anything()));
+  expect(li("주문 계산")).toHaveAttribute("data-s", "done");
 });

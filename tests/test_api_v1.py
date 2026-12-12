@@ -198,6 +198,35 @@ def test_sse_sends_full_state_then_done(api):
     assert ev[-1][1] == {"run_id": rid, "status": "pending_review"}
 
 
+def test_sse_resends_latest_steps_right_before_done(api, monkeypatch):
+    """닫기 직전에 단계 목록을 한 번 더 읽어, 그 사이 바뀐 단계를 done 보다 먼저 보낸다 (F7).
+    첫 읽기가 '마지막 단계 실행 중'이었어도 화면이 받는 마지막 단계 상태는 '끝남'이어야 한다."""
+    prep = api("prep@test.local")
+    rid = make_run(prep)
+    drain()
+    real = repo.run_progress
+    calls = {"n": 0}
+
+    def stale_first(run_id):
+        steps, status = real(run_id)
+        calls["n"] += 1
+        if calls["n"] == 1:  # 일부러 옛 모습: 마지막 단계만 아직 실행 중
+            steps = [*steps[:-1], {**steps[-1], "status": "running", "finished_at": None}]
+        return steps, status
+
+    monkeypatch.setattr(repo, "run_progress", stale_first)
+    ev = read_events(prep, rid)
+    names = [n for n, _ in ev]
+    assert names[-1] == "done" and calls["n"] == 2
+    last = {}
+    for n, d in ev:
+        if n == "step":
+            last[d["step"]] = d["status"]
+    assert last["email_draft"] == "done"
+    i_done = names.index("done")
+    assert names[i_done - 1] == "step" and ev[i_done - 1][1]["step"] == "email_draft"  # done 바로 앞에 고친 단계
+
+
 def test_sse_closes_after_max_wait_without_done(api, monkeypatch):
     """끝나지 않은 run 은 최대 시간이 지나면 연결을 닫는다 (done 없이 → 브라우저가 다시 연결해 현재 상태를 받음)."""
     from rebal.api.routers import runs as runs_router

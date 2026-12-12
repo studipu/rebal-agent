@@ -40,6 +40,7 @@ def audit(date: str | None = None, actor: str | None = None, a: Auth = Depends(v
 def status(a: Auth = Depends(viewer)):
     """외부 연결 준비 상태: DART 키가 있나, Claude 를 쓸 수 있나 (키 값은 내보내지 않음)."""
     from ...core import llm
-    from ...disclosure import dart
+    from ...disclosure import dart, e2e_fake
 
-    return {"dart_key": bool(dart.api_key()), "llm": llm._has_credentials(), "model": llm.model_name()}
+    # E2E 시험의 가짜 DART(rebal/disclosure/e2e_fake.py)가 켜져 있으면 화면이 공시 실행 단추를 열 수 있게 true
+    return {"dart_key": bool(dart.api_key()) or e2e_fake.active(), "llm": llm._has_credentials(), "model": llm.model_name()}

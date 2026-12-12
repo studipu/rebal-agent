@@ -2,7 +2,7 @@
 import { Link } from "react-router-dom";
 import type { AuditRecord } from "../api/types";
 import { ACTOR, time } from "../lib/format";
-import { cx } from "./common";
+import { cx } from "../lib/ui";
 import ui from "./ui.module.css";
 import s from "./AuditTable.module.css";
 

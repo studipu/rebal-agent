@@ -5,13 +5,14 @@
    - done 을 받으면 화면이 직접 닫는다 (안 닫으면 브라우저가 자동으로 다시 연결한다).
    - 화면을 떠나면(컴포넌트가 사라지면) 연결을 닫는다 → 연결이 쌓이지 않는다. 작업은 서버에서 계속된다.
    - 화면 읽기 프로그램 알림은 단계가 "끝날 때"만 (진행 중 잦은 알림은 시끄럽다). */
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, V1 } from "../api/client";
 import type { RunDetail, Step } from "../api/types";
 import {
   ACTIVE, RUNNING_TEXT, STATE, STEP_DEFS, STEP_VIEW, clock, refusedText, stepKey, stepLabel, stepSummary, type Kind,
 } from "../lib/format";
-import { StateTag, cx } from "./common";
+import { StateTag } from "./common";
+import { cx } from "../lib/ui";
 import ui from "./ui.module.css";
 import s from "./RunProgress.module.css";
 
@@ -26,20 +27,33 @@ export type Progress = {
 
 const empty = (): Progress => ({ steps: {}, runStatus: "queued", finished: false, lost: false, announce: "", retry: {} });
 
-/** run 하나의 진행 소식을 구독한다. runId 가 null 이면 아무것도 하지 않는다. */
+/** run 하나의 진행 소식을 구독한다. runId 가 null 이면 아무것도 하지 않는다.
+    (훅을 컴포넌트와 같은 파일에 둔다: 시험 파일들이 이 경로에서 가져다 쓴다. 개발 중 빠른 새로 고침 경고만 끈다) */
+// eslint-disable-next-line react-refresh/only-export-components
 export function useRunEvents(
   runId: string | null,
   kind: string,
   onFinish?: (status: string, steps: Record<string, Step>) => void,
 ): Progress & { reconnect: () => void } {
-  const [p, setP] = useState<Progress>(empty);
   const [attempt, setAttempt] = useState(0);
+  // 진행 상태는 어느 연결(run·재연결 횟수)의 것인지 표시해 둔다 → run 이 바뀌면 이전 run 의 진행은 버리고 빈 상태로 시작
+  const key = `${runId ?? ""}#${attempt}`;
+  const [state, setState] = useState<Progress & { key: string }>(() => ({ ...empty(), key }));
+  const p: Progress = state.key === key ? state : empty();
+  // setP: 이 연결(key)의 진행만 고친다 (예전 연결에서 늦게 온 소식이 섞이지 않게)
+  const setP = useCallback(
+    (fn: (old: Progress) => Progress) =>
+      setState((cur) => ({ ...fn(cur.key === key ? cur : empty()), key })),
+    [key],
+  );
+  // 끝났을 때 부를 함수는 최신 것을 쓴다 (그리기 중에는 바꾸지 않고 그린 뒤에 맞춘다)
   const finishRef = useRef(onFinish);
-  finishRef.current = onFinish;
+  useEffect(() => {
+    finishRef.current = onFinish;
+  }, [onFinish]);
 
   useEffect(() => {
     if (!runId) return;
-    setP(empty());
     let alive = true;  // 이 연결이 아직 유효한가 (화면을 떠나면 false)
     const steps: Record<string, Step> = {};
     let runStatus = "queued";
@@ -99,21 +113,30 @@ export function useRunEvents(
       setP((old) => ({ ...old, runStatus }));
     });
     es.addEventListener("done", async (e) => {
+      // finished: 이 연결에서 done 처리는 한 번만 (같은 소식이 두 번 와도 다시 묻지 않는다)
       if (!alive || finished) return;
       finished = true;
       const r = parse(e);
       if (typeof r?.status === "string") runStatus = r.status;
       es.close();
-      // done 에 최종 상태가 없으면 문서 정보에서 한 번 확인
-      if (ACTIVE.has(runStatus)) {
-        try {
-          runStatus = (await detail()).status;
-        } catch {
-          /* 그대로 */
-        }
+      /* 끝나면 상태와 상관없이 문서 정보를 한 번 다시 받아 단계 표시를 맞춘다.
+         이유: 서버가 마지막 단계 소식(끝남)을 보내기 전에 done 을 보내는 경우가 있다 → 화면에 "실행 중"이 남는 것을 막는다.
+         연결 하나당 한 번뿐이고(finished), 다시 연결해도 사람이 "다시 연결"을 눌렀을 때만이라 반복되지 않는다. */
+      try {
+        const d = await detail();
+        if (!alive) return;
+        for (const st of d.steps) steps[stepKey(kind, st.step)] = st;
+        // done 에 최종 상태가 없었거나(진행 중으로 남음) 서버 기록이 더 정확하면 서버 상태로
+        if (ACTIVE.has(runStatus) || !ACTIVE.has(d.status)) runStatus = d.status;
+      } catch {
+        /* 다시 받지 못하면 받은 소식 그대로 (401 이면 로그인 화면으로 간다) */
       }
       if (!alive) return;
-      setP((old) => ({ ...old, runStatus, finished: true, announce: `작업 끝: ${STATE[runStatus] ?? runStatus}` }));
+      setP((old) => {
+        // 최종 기록에서 실패가 아닌 단계는 "다시 시도 예정" 표시를 지운다
+        const retry = Object.fromEntries(Object.entries(old.retry).filter(([k]) => steps[k]?.status === "failed"));
+        return { ...old, steps: { ...steps }, retry, runStatus, finished: true, announce: `작업 끝: ${STATE[runStatus] ?? runStatus}` };
+      });
       finishRef.current?.(runStatus, { ...steps });
     });
     // 잠깐 끊긴 것은 브라우저가 스스로 다시 연결한다. 완전히 닫혔으면 서버에 물어 이유를 확인한다(401 → 로그인 화면)
@@ -127,7 +150,7 @@ export function useRunEvents(
       alive = false;
       es.close();
     };
-  }, [runId, kind, attempt]);
+  }, [runId, kind, setP]);
 
   return { ...p, reconnect: () => setAttempt((n) => n + 1) };
 }
@@ -207,11 +230,4 @@ export function RunProgressView({ kind, progress }: { kind: string; progress: Pr
       </p>
     </>
   );
-}
-
-/** 끝난 문서의 단계 기록을 화면 키로 바꾼다 (실패·멈춤 사유 표시용) */
-export function stepsFromDetail(kind: string, list: Step[]): Record<string, Step> {
-  const out: Record<string, Step> = {};
-  for (const st of list) out[stepKey(kind, st.step)] = st;
-  return out;
 }

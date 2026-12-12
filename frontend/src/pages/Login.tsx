@@ -2,8 +2,8 @@
    입력 검사는 zod 로 (빈 칸이면 서버에 보내기 전에 바로 알려 준다). 서버가 거절하면 서버 문장을 그대로 보여 준다. */
 import { useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
-import { useAuth } from "../auth/AuthContext";
-import { cx } from "../components/common";
+import { useAuth } from "../auth/context";
+import { cx } from "../lib/ui";
 import ui from "../components/ui.module.css";
 import s from "./Login.module.css";
 

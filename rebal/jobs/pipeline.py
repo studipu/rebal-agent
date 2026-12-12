@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from collections.abc import Callable
 from datetime import datetime
 
@@ -156,6 +157,42 @@ def _skip_rest(run_id: str, names: list[str]) -> None:
         repo.update_step_state(run_id, name, "skipped")
 
 
+STEP_DELAY_MAX_MS = 5000
+_delay_ignored_logged = False
+
+
+def e2e_step_delay() -> float:
+    """E2E 시험 전용: 단계마다 일부러 기다리는 초 (화면이 진행 알림(SSE)으로 단계가 하나씩 바뀌는 것을 보게).
+
+    REBAL_E2E_STEP_DELAY_MS 가 있고, REBAL_E2E=1 이고, 시드가 만든 표시 파일($REBAL_HOME/state/e2e_home)이
+    있을 때만 켜진다. 상한 STEP_DELAY_MAX_MS(5초). 운영(변수 없음)은 0. 조건이 빠지거나 값이 이상하면
+    무시하고 로그를 한 번만 남긴다. 5초 × 단계 수는 heartbeat(60초)·잠금 만료(15분)보다 훨씬 짧다.
+    """
+    global _delay_ignored_logged
+    import os
+
+    raw = os.environ.get("REBAL_E2E_STEP_DELAY_MS", "").strip()
+    if not raw:
+        return 0.0
+    from ..disclosure import e2e_fake
+
+    why = None
+    try:
+        ms = int(raw)
+    except ValueError:
+        ms, why = 0, "숫자가 아님"
+    if why is None and ms < 0:
+        ms, why = 0, "음수"
+    if why is None and not e2e_fake.e2e_home_ready():
+        ms, why = 0, "E2E 시험 폴더가 아님 (REBAL_E2E=1 과 시드 표시 파일 필요)"
+    if why:
+        if not _delay_ignored_logged:
+            log.warning("REBAL_E2E_STEP_DELAY_MS 무시: %s", why)
+            _delay_ignored_logged = True
+        return 0.0
+    return min(ms, STEP_DELAY_MAX_MS) / 1000
+
+
 HEARTBEAT_EVERY = 60.0  # 단계 실행 중 "살아 있음" 표시 간격(초). 잠금 만료(queue.LOCK_TIMEOUT, 15분)보다 훨씬 짧게
 
 
@@ -245,6 +282,9 @@ def execute(job: dict, worker_id: str, clock: Callable[[], datetime]) -> dict:
                 mark(name, "running", started=True)
                 try:
                     with _Heartbeat(jid, worker_id, clock) as hb:
+                        delay = e2e_step_delay()
+                        if delay:  # E2E 시험 전용 (단계가 "실행 중"인 동안 기다림, heartbeat 스레드가 함께 돈다)
+                            time.sleep(delay)
                         result = fn(job)
                 except policy.PermissionDenied as e:
                     mark(name, "refused", error=str(e), finished=True)
