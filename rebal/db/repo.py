@@ -81,6 +81,21 @@ def run_status(run_id: str) -> str | None:
         return s.scalar(select(Run.status).where(Run.run_id == run_id))
 
 
+def run_progress(run_id: str) -> tuple[list[dict], str | None]:
+    """진행 알림용: (단계 목록, run 상태) 를 한 세션에서 같은 시점으로 읽는다.
+
+    - PostgreSQL 은 REPEATABLE READ 로 한 트랜잭션 안의 읽기가 같은 스냅샷을 본다 (SQLite 는 읽기 트랜잭션이 원래 그렇다).
+    - 그래도 순서를 상태 → 단계로 둔다: 단계를 '끝남'으로 적는 커밋이 작업 종료(→ 결재 대기)보다 먼저라,
+      끝난 상태를 읽었다면 그 뒤에 읽는 단계는 반드시 모두 끝나 있다 (격리 수준과 상관없이 안전).
+    """
+    with session_scope() as s:
+        if s.bind.dialect.name == "postgresql":
+            s.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+        status = s.scalar(select(Run.status).where(Run.run_id == run_id))
+        rows = s.scalars(select(RunStep).where(RunStep.run_id == run_id).order_by(RunStep.seq)).all()
+        return [_step_dict(st) for st in rows], status
+
+
 def list_runs_page(kind: str | None = None, status: str | None = None, after: tuple[datetime, str] | None = None,
                    limit: int = 50) -> tuple[list[dict], tuple[datetime, str] | None]:
     """run 목록 한 묶음 (최신순). 커서 페이지네이션.
@@ -122,11 +137,17 @@ def compute_run_status(job_status: str | None, approval_status: str | None, expo
                        step_statuses: list[str]) -> str:
     """run 상태를 한 가지 규칙으로 정한다 (우선순위 순).
 
+    0. 작업(job)이 아직 진행 중(queued / running)이면 그 상태. 결재 기록이 있어도 마찬가지다.
+       마지막 단계(초안 만들기)는 함수 안에서 결재 기록을 만들고, 그 단계를 '끝남'으로 적는 것은 함수가 돌아온 뒤다.
+       이 순서 때문에 결재 기록을 먼저 보면 "단계는 실행 중인데 run 은 결재 대기"인 틈이 생겨, 진행 알림이 done 을
+       보내고 닫아 화면의 마지막 단계가 '실행 중'에 갇혔다 (F7 E2E). 작업이 끝나야(queue.finish) 결재 대기가 된다.
     1. 결재 기록이 있으면 그 상태 (pending_review / approved / rejected / invalidated). 승인 후 내보냈으면 exported.
-    2. 작업(job)이 있으면 작업 상태 (queued / running / refused / failed / done).
+    2. 작업(job)이 있으면 작업 상태 (refused / failed / done).
        done 은 "작업은 끝났지만 결재할 초안이 없음" (예: 새 공시 0건).
     3. 둘 다 없으면(CLI·MCP 로 단계를 직접 부른 run): 막힌 단계가 있으면 refused, 아니면 incomplete.
     """
+    if job_status in ACTIVE_STATUSES:
+        return job_status
     if approval_status:
         return "exported" if approval_status == "approved" and exported else approval_status
     if job_status:

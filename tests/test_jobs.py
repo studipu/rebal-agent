@@ -259,6 +259,10 @@ def test_schedule_uses_kst_even_if_clock_is_utc(q):
     ("refused", None, False, ["done", "refused"], "refused"),
     ("done", None, False, ["done", "skipped"], "done"),
     ("done", "pending_review", False, ["done"], "pending_review"),
+    # 작업이 아직 진행 중이면 결재 기록이 있어도 진행 중 (마지막 단계가 초안을 만든 직후 ~ 작업 종료 사이, F7)
+    ("running", "pending_review", False, ["done", "running"], "running"),
+    ("queued", "pending_review", False, ["done", "failed"], "queued"),  # 재시도 대기
+    ("running", "approved", False, ["done", "running"], "running"),
     ("done", "approved", True, ["done"], "exported"),
     ("done", "invalidated", True, ["done"], "invalidated"),
     (None, None, False, ["done", "refused"], "refused"),
@@ -508,3 +512,32 @@ def test_token_revoked_mid_run_stops_at_next_step(q, monkeypatch):
     assert steps["validation"]["status"] == "refused" and "토큰 폐기" in steps["validation"]["error"]
     assert steps["order_sheet"]["status"] == "skipped" and steps["email_draft"]["status"] == "skipped"
     assert approval.read(body["run_id"]) is None and repo.run_status(body["run_id"]) == "refused"
+
+
+
+def test_last_step_drafting_keeps_run_running_until_job_finishes(q, monkeypatch):
+    """마지막 단계가 결재 초안을 만든 순간에도 run 은 '실행 중'. 작업이 끝나야(단계 '끝남' 뒤) 결재 대기가 된다.
+    진행 알림용 한 시점 읽기(run_progress)도 그 사이에 '결재 대기 + 실행 중 단계' 조합을 내지 않는다."""
+    from rebal.jobs import pipeline
+
+    seen = {}
+    steps = list(pipeline.STEPS["rebalancing"])
+    name, fn = steps[-1]
+
+    def last(job):
+        out = fn(job)
+        seen["approval"] = repo.get_approval(job["run_id"])["status"]
+        seen["status"] = repo.run_status(job["run_id"])
+        seen["progress"] = repo.run_progress(job["run_id"])
+        return out
+
+    steps[-1] = (name, last)
+    monkeypatch.setitem(pipeline.STEPS, "rebalancing", steps)
+    rid = _req(q["preparer"], "FUND-A")["run_id"]
+    assert worker.run_once("w")["status"] == "done"
+    assert seen["approval"] == "pending_review" and seen["status"] == "running"
+    p_steps, p_status = seen["progress"]
+    assert p_status == "running" and [s["status"] for s in p_steps][-1] == "running"
+    assert repo.run_status(rid) == "pending_review"
+    steps_after, status_after = repo.run_progress(rid)
+    assert status_after == "pending_review" and all(s["status"] == "done" for s in steps_after)
