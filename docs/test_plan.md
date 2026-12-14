@@ -1,6 +1,8 @@
-# 테스트 계획 — F3 (API v1 + 작업 워커)
+# 테스트 계획 — F3 이후 (API·워커, MCP, 화면, Docker, E2E, 15-2 복구)
 
-작성: QA 원태 · 대상 브랜치 `f3-api-jobs` · 관련 설계 `docs/fullstack_design.md` 5·6장
+작성: QA 원태 · 시작 브랜치 `f3-api-jobs` · 관련 설계 `docs/fullstack_design.md` 5·6장 (F3), 15장 (15-2)
+
+1~8장은 F3, 9장 F4, 10장 F5, 11장 F6, 12장 F7, 13장 15-2 실패 안내·다시 실행·복구 지표.
 
 이 문서는 "무엇이 잘못될 수 있는가"에서 출발해, 각 위험을 어떤 시험으로 잡는지 적는다.
 개발자가 자기 함수를 시험하는 **단위 테스트**와 달리, 여기서 말하는 **시나리오 테스트**는
@@ -590,3 +592,42 @@ E2E 시험은 느슨하게 하지 않는다 (E01 그대로). 고쳐진 뒤 확�
 - `test_disclosure_review.py`: 보유 비중 계산, 다른 펀드·관심 종목의 기수집 여부와 무관한 수집, 연결 실패 표시, 요청 시 스냅숏 고정, 미래 보유 기준일 거절, 검토 권한·필수 사유·이력, 검토 후 문서 지문/초안 상태 유지, 선택적 공식 결재.
 - 예약 시나리오: 내부 초안으로 완료, 열람자의 제출 거절, 사람이 공식 제출한 뒤 자기 승인 거절.
 - 브라우저: 생성 화면 아래 공시별 검토 → 사유 저장 → 확인 완료 → 상태 필터 → 선택적 제출 → 다른 승인자의 결재. 실제 계정이 아닌 E2E 전용 임시 DB를 사용한다.
+
+---
+
+## 13. 15-2 실패 안내·다시 실행·복구 지표 (2026-12-14, PR #12~#16)
+
+QA 시나리오 문서를 따로 만들지 않고, 위험마다 시험 위치를 정리한다. 수치는 각 PR 의 DEVLOG 기록이다.
+
+### 13-1. 위험 → 시험 위치
+
+| 위험 | 시험 |
+|---|---|
+| 외부 오류 원문(URL 의 DART 인증키)이 DB·API·MCP·로그로 샌다 | `test_recovery.py`: `test_external_temporary_error_waits_then_fails_without_leaking_key`, `test_old_raw_error_in_job_is_redacted_on_output`, `test_logging_hides_keys_even_in_chained_tracebacks`, `test_setup_logging_silences_httpx_request_lines`, `test_redact_headers_and_tokens` |
+| 화면 안내와 워커의 실제 재시도가 어긋난다 (시도 소진 후에도 "다시 합니다") | `test_external_temporary_error_waits_then_fails_without_leaking_key`, `test_dart_auth_error_is_not_retried_and_says_what_to_fix` |
+| 원인을 잘못 분류한다 (키 없음 → 업무 규칙, 계정 정지 → 처리 오류 등) | `test_missing_dart_key_is_a_setting_problem_not_business_rule`, `test_suspended_requester_is_permission_problem`, `test_business_rule_refusal_is_not_offered_as_retry`, `test_internal_error_hides_details` |
+| 정상 결과를 경고로, 대체 처리를 정상으로 보여 준다 | `test_clean_run_has_no_recovery_note`, `test_no_new_disclosures_says_so`, `test_real_llm_failure_is_fallback_not_info`, `test_template_fallback_is_shown_as_done_with_partial_fallback`, `test_disclosure_template_fallback_counts_items` |
+| 멈춘 작업 되살리기에 워커 이름(호스트·pid)이 나간다 | `test_reclaimed_job_says_it_continues_and_hides_worker_id` |
+| 다시 실행이 원 run 을 바꾸거나 두 번 만들어진다 | `test_rerun.py`: `test_failed_run_reruns_as_new_linked_run`, `test_concurrent_reruns_make_only_one_new_run`(스레드 4개 → 새 run 1개), `test_rerun_of_rerun_continues_the_chain`, `test_reusing_the_original_request_key_is_refused` |
+| 한도 위반을 다시 실행으로 우회한다 | `test_business_rule_refusal_cannot_be_rerun`, `test_cannot_rerun_successful_waiting_or_active_runs` |
+| 다시 실행이 다른 입력이 된다 (펀드 공시 → 관심 종목, 기준일 이동) | `test_fund_disclosure_rerun_keeps_frozen_snapshot_and_seen_records`, `test_rebalancing_rerun_fixes_the_original_asof`, `test_disclosure_failed_on_dart_key_reruns_after_fix` |
+| 권한·4-eyes 가 흐려진다 | `test_viewer_cannot_rerun_and_missing_run_is_404`, `test_permission_is_checked_before_state`, `test_rerun_record_does_not_make_presser_a_participant_of_original` |
+| 복구 지표가 틀리게 센다, 권한 없이 보인다 | `test_recovery_stats.py`: `test_stats_count_outcomes_retries_and_rerun_recovery`, `test_stats_api_for_viewers_and_period_filter` |
+| 화면이 서버 판단과 다르게 그린다 | Vitest `RecoveryNote.test.tsx` 8개 (같은 멱등 키로 한 번 요청, 거절 사유 표시, 권한 없으면 버튼 없음, 참고 상자), `RecoveryStats.test.tsx` 2개 |
+| 실제 브라우저에서 안내·지표가 안 보인다 | E2E E03: 한도 위반 문서의 실행 결과 안내(업무 규칙, 다시 실행 버튼 없음), 실행 기록 화면의 복구 지표 |
+
+### 13-2. 남은 위험
+
+- **다시 실행 버튼을 브라우저에서 누르는 E2E 는 없다.** E2E 환경에서 실패를 일으키려면 운영 코드에 시험용 장치를 넣어야 해서, API 시험(`test_rerun.py`)과 화면 단위 시험(Vitest)으로 나눠 확인했다.
+- 과거 Docker 로그(`docker compose logs worker`)에 이미 남은 키는 이 변경으로 지워지지 않는다.
+- 복구 지표는 시험 데이터로만 확인했다. 실제 운영 기록으로 본 값은 아직 없다.
+
+### 13-3. 결과 (DEVLOG 기록)
+
+| 시점 | SQLite | PostgreSQL | Vitest | E2E |
+|---|---|---|---|---|
+| 15-2 1단계 (PR #12) | 597 passed, 2 skipped | — | 68 | 10/10 |
+| 다시 실행 (PR #13) | 609 passed, 2 skipped | 610 passed, 1 skipped | 72 | 10/10 |
+| 참고 구분 (PR #14) | 611 passed, 2 skipped | 612 passed, 1 skipped | 73 | 10/10 |
+| pytest 속도 (PR #15) | 612 passed, 2 skipped (101→40초) | 613 passed, 1 skipped (115→70초) | — | — |
+| 복구 지표 (PR #16) | 614 passed, 2 skipped | 615 passed, 1 skipped | 75 | 10/10 |
