@@ -2,7 +2,7 @@
 
 작성: QA 원태 · 시작 브랜치 `f3-api-jobs` · 관련 설계 `docs/fullstack_design.md` 5·6장 (F3), 15장 (15-2)
 
-1~8장은 F3, 9장 F4, 10장 F5, 11장 F6, 12장 F7, 13장 15-2 실패 안내·다시 실행·복구 지표, 14장 공시 저장 1단계.
+1~8장은 F3, 9장 F4, 10장 F5, 11장 F6, 12장 F7, 13장 15-2 실패 안내·다시 실행·복구 지표, 14장 공시 저장 1단계, 15장 공시 원문 저장 2단계.
 (3-5 "아침 브리핑 예약" 시나리오 S40~S45 는 14장에서 예약이 공시 수집으로 바뀌며 지웠다.)
 
 이 문서는 "무엇이 잘못될 수 있는가"에서 출발해, 각 위험을 어떤 시험으로 잡는지 적는다.
@@ -666,3 +666,24 @@ QA 시나리오 문서를 따로 만들지 않고, 위험마다 시험 위치를
 | 시점 | SQLite | PostgreSQL | Vitest | E2E |
 |---|---|---|---|---|
 | 공시 저장 1단계 | 626 passed, 2 skipped | 627 passed, 1 skipped | 75 | 10/10 |
+
+## 15. 공시 원문 저장 2단계 (2026-12-15)
+
+| 위험 | 시험 |
+|---|---|
+| 원문의 글자·표의 칸이 빠진다 (두 형식, 합친 칸, 표 안의 표, 닫지 않은 태그, 옛 한글 인코딩) | `test_disclosure_document.py` 해석 시험 6개. 실제 공시 47건에서 빠진 글자 0 (DEVLOG, 손으로 한 번) |
+| 원문에 든 스크립트가 화면에서 실행된다 | `test_html_without_scripts_styles_and_source_line_breaks`, Vitest `DisclosureDetail` "태그는 글자로만" |
+| 깨졌거나 지나치게 큰 압축 파일 | `test_unreadable_documents_raise`, `test_zip_bomb_is_refused` |
+| 펀드 밖 공시까지 받는다, 같은 원문을 또 받는다 | `test_only_fund_holdings_get_documents_newest_first_and_once` |
+| 늦게 올라온 원문을 놓친다, 없는 원문을 영원히 묻는다 | `test_missing_document_is_marked_and_asked_again_only_for_a_week` |
+| 일시 오류를 "없음"으로 굳힌다, 한도 초과 뒤 계속 부른다 | `test_temporary_error_is_retried_and_daily_limit_stops` |
+| 해석을 고친 뒤 DART 를 다시 다 부른다 | `test_unreadable_document_is_kept_and_reparsed_without_calling_dart` |
+| 긴 보고서에서 조각이 빠진다 | `test_long_document_is_paged`, Vitest "이어서 받는다" |
+| 로그인 없이 보인다, 없는 공시 | `test_document_api` |
+| 실제 브라우저에서 원문·표가 안 보인다 | E2E E11, E01 접근성 검사에 원문 화면 추가 |
+
+남은 위험: 표 안의 표는 칸 구분 없이 한 칸의 글로 합쳐진다. 빠진 글자 비교는 글자 수 기준이라 순서까지 보증하지는 않는다 (순서는 해석 시험과 화면 캡처로 확인).
+
+| 시점 | SQLite | PostgreSQL | Vitest | E2E |
+|---|---|---|---|---|
+| 공시 원문 2단계 | 642 passed, 2 skipped | 643 passed, 1 skipped | 81 | 11/11 |

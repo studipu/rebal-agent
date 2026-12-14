@@ -7,26 +7,31 @@
    상장사부터. 나머지는 다음 수집 때 이어서 (DART 하루 호출 한도를 한 번에 다 쓰지 않게).
 4. 분류는 config/disclosure_rules.yaml 규칙으로 코드가 정한다. 규칙에 안 걸리면 "기타"(unclassified). LLM 은 쓰지 않는다.
 
+5. 펀드 보유 종목(config/disclosure_funds.yaml)의 공시는 원문(document.xml)도 받아 저장한다 (2단계, disclosure_documents).
+
 수집 한 번마다 disclosure_ingests 에 기록(시작·끝·건수·오류)을 남긴다. 오류 글에서는 키를 가린다.
 """
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import time as _time
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, false, func, or_, select, true
 
-from ..db.models import Company, Disclosure, DisclosureIngest
+from ..db.models import Company, Disclosure, DisclosureDocument, DisclosureIngest
 from ..db.session import session_scope
-from . import classify, dart, sectors
+from . import classify, dart, document, portfolios, sectors
 
 log = logging.getLogger("rebal.disclosure")
 
 MAX_PAGES = 200  # 한 번에 최대 2만 건 (일주일이 약 4천 건)
 SECTOR_LIMIT = 2000
+DOCUMENT_LIMIT = 200  # 한 번에 받을 원문 수
+UNAVAILABLE_RETRY_DAYS = 7  # 원문 파일이 늦게 올라올 수 있어, 접수 뒤 이만큼은 다시 물어본다
 THROTTLE = 0.1  # 회사 개황 호출 사이 쉬는 시간(초). 짧은 시간에 너무 많이 부르면 DART 가 막을 수 있다
 STOP_STATUSES = {"010", "011", "012", "020", "901"}  # 키·IP·하루 한도 문제: 더 불러도 같은 결과라 멈춘다
 
@@ -146,6 +151,74 @@ def fill_sectors(client, limit: int = SECTOR_LIMIT, throttle: float = THROTTLE,
     return filled, pending, stop
 
 
+def fund_stock_codes() -> list[str]:
+    return sorted({p["stock_code"] for f in portfolios.list_funds() for p in f["positions"]})
+
+
+def _document_todo(limit: int | None = None, ask_again: bool = True) -> list[tuple[str, bool]]:
+    """원문이 필요한 펀드 종목 공시, 최근 것부터: [(접수번호, 보관한 원본으로 다시 해석만 하면 되나)].
+
+    ask_again: "DART 에 원문 파일 없음"이었던 최근 공시도 다시 물어볼 대상으로 넣는다."""
+    doc = DisclosureDocument
+    again = _now().date() - timedelta(days=UNAVAILABLE_RETRY_DAYS)
+    with session_scope() as s:
+        q = (select(Disclosure.rcept_no, and_(doc.raw_sha256.is_not(None)))
+             .outerjoin(doc, doc.rcept_no == Disclosure.rcept_no)
+             .where(Disclosure.stock_code.in_(fund_stock_codes()))
+             .where(or_(doc.rcept_no.is_(None),
+                        and_(doc.status != "unavailable", doc.parser_version < document.PARSER_VERSION),
+                        and_(true() if ask_again else false(), doc.status == "unavailable", Disclosure.rcept_dt >= again)))
+             .order_by(Disclosure.rcept_dt.desc(), Disclosure.rcept_no.desc()))
+        return [(no, bool(raw)) for no, raw in s.execute(q.limit(limit) if limit else q)]
+
+
+def _save_document(no: str, raw: bytes | None) -> None:
+    """원본을 해석해 저장한다. raw 가 None 이면 DART 에 원문 파일이 없는 공시."""
+    f = {"status": "unavailable", "blocks": [], "n_blocks": 0, "n_chars": 0, "error": None, "raw_zip": raw,
+         "raw_sha256": hashlib.sha256(raw).hexdigest() if raw else None,
+         "parser_version": document.PARSER_VERSION, "fetched_at": _now()}
+    if raw:
+        try:
+            blocks = document.parse_zip(raw, no)
+            f.update(status="ok", blocks=blocks, n_blocks=len(blocks), n_chars=document.n_chars(blocks))
+        except Exception as e:  # noqa: BLE001 — 원문 하나를 못 읽어도 나머지는 계속. 원본은 남겨 나중에 다시 해석
+            f.update(status="failed", error=f"{type(e).__name__}: {e}"[:300])
+            log.warning("공시 원문 해석 실패 %s: %s", no, f["error"])
+    with session_scope() as s:
+        s.merge(DisclosureDocument(rcept_no=no, **f))
+
+
+def fill_documents(client, limit: int = DOCUMENT_LIMIT, throttle: float = THROTTLE,
+                   sleep: Callable[[float], None] = _time.sleep) -> tuple[int, int, str | None]:
+    """펀드 종목 공시의 원문을 받아 저장한다. 반환: (저장한 수, 아직 남은 수, 멈춘 이유)."""
+    saved, stop, errors, called = 0, None, 0, False
+    for no, has_raw in _document_todo(limit):
+        if has_raw:  # 해석 방법만 바뀜: DART 를 다시 부르지 않는다
+            with session_scope() as s:
+                raw = s.get(DisclosureDocument, no).raw_zip
+        else:
+            if called and throttle:
+                sleep(throttle)
+            called = True
+            try:
+                raw = client.get_zip("document.xml", {"rcept_no": no})
+            except Exception as e:  # noqa: BLE001 — 한 건의 오류로 나머지를 버리지 않는다
+                status = e.status if isinstance(e, dart.DartError) else None
+                if status in STOP_STATUSES:
+                    stop = f"공시 원문 받기 중단: DART {status} ({dart.STATUS.get(status, '')})"
+                    break
+                if status not in ("013", "014"):  # 일시 오류: 기록하지 않고 다음 수집 때 다시
+                    errors += 1
+                    if errors >= 5:
+                        stop = f"공시 원문 받기 오류가 이어져 멈춤: {status or type(e).__name__}"
+                        break
+                    continue
+                raw = None
+        _save_document(no, raw)
+        saved += raw is not None
+    return saved, len(_document_todo(ask_again=False)), stop
+
+
 def _start(actor: str, bgn: date, end: date) -> int:
     with session_scope() as s:
         rec = DisclosureIngest(actor=actor, bgn_de=bgn, end_de=end, status="running", started_at=_now())
@@ -174,7 +247,7 @@ def ingest(bgn: date, end: date, *, client=None, actor: str = "script", sector_l
         raise ValueError("회사를 지정하지 않은 공시 조회는 3개월 이내만 됩니다")
     ingest_id = _start(actor, bgn, end)
     out = {"id": ingest_id, "bgn": bgn.isoformat(), "end": end.isoformat(), "status": "failed", "n_listed": 0,
-           "n_new": 0, "n_sector_filled": 0, "n_sector_pending": 0, "error": None}
+           "n_new": 0, "n_sector_filled": 0, "n_sector_pending": 0, "n_docs_saved": 0, "n_docs_pending": 0, "error": None}
     try:
         client = client or live_client()
         items, complete = list_all(client, bgn, end)
@@ -186,17 +259,22 @@ def ingest(bgn: date, end: date, *, client=None, actor: str = "script", sector_l
             notes.append(f"공시 목록이 {MAX_PAGES}쪽을 넘어 일부만 받음 — 기간을 나눠 다시 수집하세요")
         if stop:
             notes.append(stop)
+        out["n_docs_saved"], out["n_docs_pending"], doc_stop = fill_documents(client, throttle=throttle, sleep=sleep)
+        if doc_stop:
+            notes.append(doc_stop)
         out["status"] = "partial" if notes else "ok"
         out["error"] = redact(" / ".join(notes)) if notes else None
     except Exception as e:  # noqa: BLE001 — 실패도 기록으로 남기고 호출한 쪽(예약·CLI)이 판단한다
         out["error"] = redact(f"{type(e).__name__}: {e}")[:1000]
         log.warning("공시 수집 실패 (%s~%s): %s", bgn, end, out["error"])
     _finish(ingest_id, status=out["status"], n_listed=out["n_listed"], n_new=out["n_new"],
-            n_sector_filled=out["n_sector_filled"], n_sector_pending=out["n_sector_pending"], error=out["error"])
+            n_sector_filled=out["n_sector_filled"], n_sector_pending=out["n_sector_pending"],
+            n_docs_saved=out["n_docs_saved"], n_docs_pending=out["n_docs_pending"], error=out["error"])
     from ..core import audit
 
     audit.log(end, "ingest_disclosures", actor, {"bgn": out["bgn"], "end": out["end"]},
-              {k: out[k] for k in ("status", "n_listed", "n_new", "n_sector_filled", "n_sector_pending", "error")})
+              {k: out[k] for k in ("status", "n_listed", "n_new", "n_sector_filled", "n_sector_pending", "n_docs_saved",
+                                   "n_docs_pending", "error")})
     return out
 
 
@@ -233,6 +311,7 @@ def last_ingest() -> dict | None:
                 return None
             return {"status": r.status, "actor": r.actor, "bgn": r.bgn_de.isoformat(), "end": r.end_de.isoformat(),
                     "n_listed": r.n_listed, "n_new": r.n_new, "n_sector_pending": r.n_sector_pending,
+                    "n_docs_saved": r.n_docs_saved, "n_docs_pending": r.n_docs_pending,
                     "error": r.error, "started_at": _iso(r.started_at), "finished_at": _iso(r.finished_at)}
 
         return {"last": d(last), "last_success": d(good), "n_stored": total,
@@ -251,12 +330,25 @@ def company_info(stock_codes: list[str]) -> dict[str, dict]:
                                "induty_code": c.induty_code} for c in rows}
 
 
+def _category_names() -> dict[str, str]:
+    return {c["id"]: c["name"] for c in classify.load_rules()["categories"]}
+
+
+def _item(r: Disclosure, names: dict[str, str], document_status: str | None) -> dict:
+    return {"rcept_no": r.rcept_no, "rcept_dt": r.rcept_dt.isoformat(), "corp_name": r.corp_name,
+            "title": r.title, "report_nm": r.report_nm, "corrected": r.corrected, "flr_nm": r.flr_nm,
+            "rm": r.rm, "category": r.category, "category_name": names.get(r.category, r.category),
+            "importance": r.importance, "classified_by": r.classified_by,
+            "url": dart.viewer_url(r.rcept_no), "document_status": document_status}
+
+
 def for_stock(stock_code: str, limit: int = 50, before: str | None = None) -> dict:
     """한 종목의 공시, 최신순 (접수일 → 접수번호 내림차순). before: 앞 쪽의 마지막 접수번호 (다음 쪽)."""
-    rules = classify.load_rules()
-    names = {c["id"]: c["name"] for c in rules["categories"]}
+    names = _category_names()
     with session_scope() as s:
-        q = select(Disclosure).where(Disclosure.stock_code == stock_code)
+        q = (select(Disclosure, DisclosureDocument.status)
+             .outerjoin(DisclosureDocument, DisclosureDocument.rcept_no == Disclosure.rcept_no)
+             .where(Disclosure.stock_code == stock_code))
         if before:
             # 접수번호의 날짜와 접수일이 다른 공시가 있다 (실데이터 약 5%) → 정렬과 같은 (접수일, 접수번호)로 이어 받는다
             cur = s.get(Disclosure, before)
@@ -264,11 +356,22 @@ def for_stock(stock_code: str, limit: int = 50, before: str | None = None) -> di
                 raise ValueError("before 는 이 종목의 저장된 접수번호여야 합니다")
             q = q.where(or_(Disclosure.rcept_dt < cur.rcept_dt,
                             and_(Disclosure.rcept_dt == cur.rcept_dt, Disclosure.rcept_no < before)))
-        rows = s.scalars(q.order_by(Disclosure.rcept_dt.desc(), Disclosure.rcept_no.desc()).limit(limit + 1)).all()
-        items = [{"rcept_no": r.rcept_no, "rcept_dt": r.rcept_dt.isoformat(), "corp_name": r.corp_name,
-                  "title": r.title, "report_nm": r.report_nm, "corrected": r.corrected, "flr_nm": r.flr_nm,
-                  "rm": r.rm, "category": r.category, "category_name": names.get(r.category, r.category),
-                  "importance": r.importance, "classified_by": r.classified_by,
-                  "url": dart.viewer_url(r.rcept_no)} for r in rows[:limit]]
+        rows = s.execute(q.order_by(Disclosure.rcept_dt.desc(), Disclosure.rcept_no.desc()).limit(limit + 1)).all()
+        items = [_item(r, names, st) for r, st in rows[:limit]]
     return {"stock_code": stock_code, "items": items,
             "next_before": items[-1]["rcept_no"] if len(rows) > limit else None}
+
+
+def document_page(rcept_no: str, offset: int = 0, limit: int = 200) -> dict:
+    """공시 하나와 원문 조각 일부 (긴 정기보고서는 조각이 수천 개라 나눠 준다). 없는 공시면 FileNotFoundError."""
+    with session_scope() as s:
+        r = s.get(Disclosure, rcept_no)
+        if r is None:
+            raise FileNotFoundError(f"저장된 공시가 없습니다: {rcept_no}")
+        d = s.get(DisclosureDocument, rcept_no)
+        ok = d is not None and d.status == "ok"
+        return {"disclosure": _item(r, _category_names(), d.status if d else None), "stock_code": r.stock_code,
+                "document": {"n_blocks": d.n_blocks, "n_chars": d.n_chars, "sha256": d.raw_sha256,
+                             "fetched_at": _iso(d.fetched_at)} if ok else None,
+                "blocks": d.blocks[offset:offset + limit] if ok else [],
+                "next_offset": offset + limit if ok and offset + limit < d.n_blocks else None}

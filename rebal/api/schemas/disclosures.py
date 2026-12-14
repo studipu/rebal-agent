@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class IngestRecord(BaseModel):
@@ -17,6 +17,8 @@ class IngestRecord(BaseModel):
     n_listed: int
     n_new: int
     n_sector_pending: int
+    n_docs_saved: int
+    n_docs_pending: int
     error: str | None = None
     started_at: str | None = None
     finished_at: str | None = None
@@ -53,9 +55,42 @@ class StoredDisclosure(BaseModel):
     importance: Literal["high", "medium", "low"]
     classified_by: str
     url: str
+    document_status: Literal["ok", "unavailable", "failed"] | None = Field(
+        None, description="저장한 원문: ok / unavailable(DART 에 원문 파일 없음) / failed(해석 실패) / null(아직 받지 않음)")
 
 
 class StockDisclosures(BaseModel):
     stock_code: str
     items: list[StoredDisclosure]
     next_before: str | None = None
+
+
+class DocumentCell(BaseModel):
+    t: str
+    cs: int = 1
+    rs: int = 1
+    h: bool = False
+
+
+class DocumentBlock(BaseModel):
+    """원문 조각. h 제목 · p 문단 · img 그림 자리 → text, table → rows."""
+
+    id: str
+    type: Literal["h", "p", "table", "img"]
+    text: str | None = None
+    rows: list[list[DocumentCell]] | None = None
+
+
+class DocumentMeta(BaseModel):
+    n_blocks: int
+    n_chars: int
+    sha256: str
+    fetched_at: str
+
+
+class DisclosureDocumentOut(BaseModel):
+    disclosure: StoredDisclosure
+    stock_code: str | None = None
+    document: DocumentMeta | None = None
+    blocks: list[DocumentBlock]
+    next_offset: int | None = None

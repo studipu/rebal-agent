@@ -40,6 +40,9 @@ test("A01 화면별 접근성 점검 (serious·critical 없음)", async ({ page 
   await expect(page.getByRole("heading", { level: 1, name: "펀드 공시" })).toBeVisible();
   await expect(page.getByRole("list", { name: "가상전자 공시, 최신순" })).toBeVisible();
   await checkA11y(page, info, "펀드 공시");
+  await page.getByRole("link", { name: "유상증자결정", exact: true }).click();
+  await expect(page.getByRole("region", { name: "저장된 원문" })).toBeVisible();
+  await checkA11y(page, info, "공시 원문");
 
   await nav.getByRole("link", { name: "리밸런싱 주문" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "리밸런싱 주문" })).toBeVisible();

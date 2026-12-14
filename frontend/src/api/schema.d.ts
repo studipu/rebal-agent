@@ -159,6 +159,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/disclosures/{rcept_no}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Disclosure Document
+         * @description 공시 하나와 저장된 원문 조각 (펀드 보유 종목만 원문이 있다). next_offset 으로 이어 받는다.
+         */
+        get: operations["getDisclosureDocument"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/funds": {
         parameters: {
             query?: never;
@@ -703,6 +723,17 @@ export interface components {
             /** Missing Companies */
             missing_companies?: string[];
         };
+        /** DisclosureDocumentOut */
+        DisclosureDocumentOut: {
+            /** Blocks */
+            blocks: components["schemas"]["DocumentBlock"][];
+            disclosure: components["schemas"]["StoredDisclosure"];
+            document?: components["schemas"]["DocumentMeta"] | null;
+            /** Next Offset */
+            next_offset?: number | null;
+            /** Stock Code */
+            stock_code?: string | null;
+        };
         /** DisclosureFund */
         DisclosureFund: {
             /** Asof */
@@ -759,6 +790,54 @@ export interface components {
             title: string;
             /** Url */
             url: string;
+        };
+        /**
+         * DocumentBlock
+         * @description 원문 조각. h 제목 · p 문단 · img 그림 자리 → text, table → rows.
+         */
+        DocumentBlock: {
+            /** Id */
+            id: string;
+            /** Rows */
+            rows?: components["schemas"]["DocumentCell"][][] | null;
+            /** Text */
+            text?: string | null;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "h" | "p" | "table" | "img";
+        };
+        /** DocumentCell */
+        DocumentCell: {
+            /**
+             * Cs
+             * @default 1
+             */
+            cs: number;
+            /**
+             * H
+             * @default false
+             */
+            h: boolean;
+            /**
+             * Rs
+             * @default 1
+             */
+            rs: number;
+            /** T */
+            t: string;
+        };
+        /** DocumentMeta */
+        DocumentMeta: {
+            /** Fetched At */
+            fetched_at: string;
+            /** N Blocks */
+            n_blocks: number;
+            /** N Chars */
+            n_chars: number;
+            /** Sha256 */
+            sha256: string;
         };
         /**
          * DocumentOut
@@ -918,6 +997,10 @@ export interface components {
             error?: string | null;
             /** Finished At */
             finished_at?: string | null;
+            /** N Docs Pending */
+            n_docs_pending: number;
+            /** N Docs Saved */
+            n_docs_saved: number;
             /** N Listed */
             n_listed: number;
             /** N New */
@@ -1456,6 +1539,11 @@ export interface components {
             corp_name: string;
             /** Corrected */
             corrected: boolean;
+            /**
+             * Document Status
+             * @description 저장한 원문: ok / unavailable(DART 에 원문 파일 없음) / failed(해석 실패) / null(아직 받지 않음)
+             */
+            document_status?: ("ok" | "unavailable" | "failed") | null;
             /** Flr Nm */
             flr_nm?: string | null;
             /**
@@ -2108,6 +2196,81 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IngestStatus"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    getDisclosureDocument: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                rcept_no: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DisclosureDocumentOut"];
                 };
             };
             /** @description Unauthorized */

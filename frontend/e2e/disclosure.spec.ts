@@ -14,7 +14,7 @@ test("E06 펀드 보유 종목을 고르면 그 종목 공시가 최신순으로
 
   const list = page.getByRole("list", { name: "가상전자 공시, 최신순" });
   await expect(list.getByRole("listitem")).toHaveCount(2);
-  const link = list.getByRole("link", { name: /유상증자결정/ });
+  const link = list.getByRole("link", { name: /DART 원문 유상증자결정/ });
   await expect(link).toHaveAttribute("href", /^https:\/\/dart\.fss\.or\.kr\/dsaf001\/main\.do\?rcpNo=20261208\d{6}$/);
   await expect(link).toHaveAttribute("target", "_blank");
   await expect(list.getByRole("listitem").filter({ hasText: "유상증자결정" })).toContainText("중요유상증자");
@@ -24,7 +24,7 @@ test("E06 펀드 보유 종목을 고르면 그 종목 공시가 최신순으로
   await page.keyboard.press("ArrowDown");
   const second = tabs.getByRole("tab", { name: /가상바이오/ });
   await expect(second).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("list", { name: "가상바이오 공시, 최신순" }).getByRole("link", { name: /전환사채권발행결정/ })).toBeVisible();
+  await expect(page.getByRole("list", { name: "가상바이오 공시, 최신순" }).getByRole("link", { name: "전환사채권발행결정", exact: true })).toBeVisible();
   await expect(page).toHaveURL(/stock=990020/);
   await page.reload();
   await expect(tabs.getByRole("tab", { name: /가상바이오/ })).toHaveAttribute("aria-selected", "true");
@@ -32,4 +32,17 @@ test("E06 펀드 보유 종목을 고르면 그 종목 공시가 최신순으로
   // 예전 화면 주소는 새 화면으로
   await page.goto("/app/disclosure");
   await expect(page).toHaveURL(/\/app\/disclosures$/);
+});
+
+test("E11 공시 제목을 누르면 저장된 원문이 표까지 앱 안에서 열리고, 목록으로 돌아오면 같은 종목이다", async ({ page }) => {
+  await login(page, "viewer");
+  await page.goto("/app/disclosures?fund=E2E-FUND&stock=990020");
+  await page.getByRole("link", { name: "전환사채권발행결정", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "전환사채권발행결정" })).toBeVisible();
+  const doc = page.getByRole("region", { name: "저장된 원문" });
+  await expect(doc.getByRole("row", { name: "사채의 권면총액 (원) 8,000,000,000" })).toBeVisible();
+  await expect(doc.getByText("가상 회사의 시험용 원문입니다.")).toBeVisible();
+  await expect(page.getByRole("link", { name: /DART 원문 보기/ })).toHaveAttribute("href", /rcpNo=20261208\d{6}$/);
+  await page.getByRole("link", { name: /공시 목록/ }).click();
+  await expect(page.getByRole("tab", { name: /가상바이오/ })).toHaveAttribute("aria-selected", "true");
 });

@@ -13,7 +13,7 @@ OPERATION_IDS = {
     "funds": "listFunds", "audit": "getAudit", "status": "getStatus",
     "list_tokens": "listTokens", "issue": "createToken", "revoke": "revokeToken",
     "ingest_status": "getDisclosureIngestStatus", "companies": "getDisclosureCompanies",
-    "stock_disclosures": "listStockDisclosures",
+    "stock_disclosures": "listStockDisclosures", "disclosure_document": "getDisclosureDocument",
 }
 
 
