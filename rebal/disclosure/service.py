@@ -76,7 +76,8 @@ def live_client():
         return e2e_fake.FakeDartClient()
     key = dart.api_key()
     if not key:
-        raise Refused("DART_API_KEY 가 없음. https://opendart.fss.or.kr 에서 키를 받아 .env 에 DART_API_KEY= 로 넣을 것")
+        raise Refused("DART_API_KEY 가 없음. https://opendart.fss.or.kr 에서 키를 받아 .env 에 DART_API_KEY= 로 넣을 것",
+                      cause="external_auth")
     return dart.DartClient(key)
 
 

@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -30,6 +31,8 @@ MAX_ATTEMPTS = 3  # 첫 시도 포함 총 3번 (리드 결정)
 BACKOFF_BASE = timedelta(seconds=30)  # 다시 시도 대기: 30초 → 60초 → … (지수 백오프)
 LOCK_TIMEOUT = timedelta(minutes=15)  # 이만큼 살아 있다는 표시가 없으면 워커가 죽은 것으로 본다
 
+
+log = logging.getLogger("rebal.jobs")
 
 def now() -> datetime:
     """지금 시각 (한국 시간, 시간대 포함). 테스트가 바꿔 끼우는 시계."""
@@ -231,11 +234,12 @@ def reclaim_stale(at: datetime | None = None, timeout: timedelta | None = None) 
                             .values(status="queued" if j.attempts < j.max_attempts else "failed",
                                     locked_by=None, locked_at=None, run_after=t,
                                     finished_at=None if j.attempts < j.max_attempts else t,
-                                    error=f"워커({j.locked_by})가 응답하지 않아 되살림"))
+                                    error="작업 처리기가 응답하지 않아 되살림"))
             if res.rowcount != 1:
                 continue
             s.execute(update(RunStep).where(RunStep.run_id == j.run_id, RunStep.status == "running")
                       .values(status="pending", started_at=None))
             repo.sync_run_status(s, j.run_id)
+            log.warning("작업 %s (%s): 워커 %s 가 응답하지 않아 되살림", j.id, j.run_id, j.locked_by)  # 워커 이름은 로그에만
             out.append(j.id)
     return out

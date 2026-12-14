@@ -354,6 +354,30 @@ class ApprovalOut(BaseModel):
     unattributed_service: bool
 
 
+class RecoveryOut(BaseModel):
+    """실패·다시 시도 대기·일부 대체 처리의 안내 (읽기 전용). 문제가 없으면 RunDetail.recovery 는 null.
+
+    state: retry_wait / failed / refused / fallback(완료 · 일부 대체)
+    cause: external_temporary / external_auth / input / business_rule / permission / worker_restart / internal
+           (fallback 은 null)
+    message: 무슨 일이 있었나, impact: 결과에 미친 영향(어디까지 됐나), action: 사용자가 할 일.
+    외부 서비스의 오류 원문·키·토큰은 담지 않는다."""
+
+    state: Literal["retry_wait", "failed", "refused", "fallback"]
+    title: str
+    cause: Literal["external_temporary", "external_auth", "input", "business_rule", "permission", "worker_restart",
+                   "internal"] | None
+    cause_label: str | None
+    message: str
+    impact: str
+    action: str
+    step: str | None
+    done_steps: list[str]
+    attempts: int | None
+    max_attempts: int | None
+    next_retry_at: str | None
+
+
 class RunDetail(BaseModel):
     run_id: str
     kind: str
@@ -370,6 +394,7 @@ class RunDetail(BaseModel):
     audit: list[AuditRecord]
     rebalancing: RebalancingDetail | None = None
     disclosure: DisclosureDetail | None = None
+    recovery: RecoveryOut | None = None
 
 
 class DecisionIn(BaseModel):

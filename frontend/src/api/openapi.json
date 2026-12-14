@@ -1936,6 +1936,135 @@
         "title": "RebalancingDetail",
         "type": "object"
       },
+      "RecoveryOut": {
+        "description": "실패·다시 시도 대기·일부 대체 처리의 안내 (읽기 전용). 문제가 없으면 RunDetail.recovery 는 null.\n\nstate: retry_wait / failed / refused / fallback(완료 · 일부 대체)\ncause: external_temporary / external_auth / input / business_rule / permission / worker_restart / internal\n       (fallback 은 null)\nmessage: 무슨 일이 있었나, impact: 결과에 미친 영향(어디까지 됐나), action: 사용자가 할 일.\n외부 서비스의 오류 원문·키·토큰은 담지 않는다.",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "attempts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempts"
+          },
+          "cause": {
+            "anyOf": [
+              {
+                "enum": [
+                  "external_temporary",
+                  "external_auth",
+                  "input",
+                  "business_rule",
+                  "permission",
+                  "worker_restart",
+                  "internal"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cause"
+          },
+          "cause_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cause Label"
+          },
+          "done_steps": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Done Steps",
+            "type": "array"
+          },
+          "impact": {
+            "title": "Impact",
+            "type": "string"
+          },
+          "max_attempts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Attempts"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_retry_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Retry At"
+          },
+          "state": {
+            "enum": [
+              "retry_wait",
+              "failed",
+              "refused",
+              "fallback"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "title",
+          "cause",
+          "cause_label",
+          "message",
+          "impact",
+          "action",
+          "step",
+          "done_steps",
+          "attempts",
+          "max_attempts",
+          "next_retry_at"
+        ],
+        "title": "RecoveryOut",
+        "type": "object"
+      },
       "ReviewState": {
         "properties": {
           "at": {
@@ -2161,6 +2290,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/RebalancingDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recovery": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecoveryOut"
               },
               {
                 "type": "null"

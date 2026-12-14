@@ -14,7 +14,7 @@ from ..auth import policy
 from ..auth.principal import Principal
 from ..core import approval, audit, runs
 from ..db import repo
-from ..jobs import queue
+from ..jobs import diagnosis, queue
 
 UNATTRIBUTED_WARNING = ("에이전트·스크립트에게 누가 시켰는지 기록이 없어 4-eyes 를 확인할 수 없습니다. "
                         "직접 시킨 일이면 다른 승인자에게 맡기세요.")
@@ -94,14 +94,16 @@ def run_item(p: Principal, meta: dict) -> dict:
 
 def step_view(s: dict) -> dict:
     """단계 한 줄. name 은 step 과 같은 값 (부르기 편한 쪽을 쓰도록 둘 다 둔다)."""
-    return {**s, "name": s["step"]}
+    return {**s, "name": s["step"], "error": diagnosis.redact(s.get("error"))}
 
 
 def job_view(j: dict | None) -> dict | None:
     if not j:
         return None
-    return {k: j[k] for k in ("id", "status", "attempts", "max_attempts", "error", "run_after", "created_at",
-                              "finished_at")}
+    out = {k: j[k] for k in ("id", "status", "attempts", "max_attempts", "error", "run_after", "created_at",
+                             "finished_at")}
+    out["error"] = diagnosis.redact(out["error"])  # 예전 기록에 남은 외부 오류 원문의 키 가리기
+    return out
 
 
 def artifact_view(run_id: str, a: dict) -> dict:
@@ -149,7 +151,7 @@ def run_detail(p: Principal, run_id: str) -> dict:
             "draft_meta": read_json(d / "draft_meta.json"),
             "audit": [r for r in audit.read(meta["asof"]) if (r.get("inputs") or {}).get("run_id") == run_id
                       or (r.get("result") or {}).get("run_id") == run_id],
-            "rebalancing": None, "disclosure": None}
+            "rebalancing": None, "disclosure": None, "recovery": None}
     if kind == "disclosure":
         an = read_json(d / "analysis.json")
         from ..disclosure.review import items
@@ -162,4 +164,7 @@ def run_detail(p: Principal, run_id: str) -> dict:
                                "positions_after": read_csv(d / "positions_after.csv"),
                                "compliance": read_json(d / "compliance.json"),
                                "validation": read_json(d / "validation.json")}
+    missing = (meta.get("steps", {}).get("fetched") or {}).get("missing", []) if kind == "disclosure" else []
+    body["recovery"] = diagnosis.diagnose(kind, body["status"], repo.list_steps(run_id), body["job"],
+                                          body["draft_meta"], missing)
     return body

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import logging
 import sys
 
 
@@ -16,8 +15,9 @@ def main(argv=None) -> int:
     w.add_argument("--no-schedule", action="store_true", help="평일 07:30 브리핑 예약을 끈다")
     a = ap.parse_args(argv)
 
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    logging.getLogger("alembic").setLevel(logging.WARNING)  # DB 구조 확인 기록은 생략
+    from ..jobs.diagnosis import setup_logging
+
+    setup_logging()  # httpx 주소 기록 끄기·키 가리기 포함
     from .worker import serve
 
     try:
