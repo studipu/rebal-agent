@@ -139,4 +139,10 @@ test("E03 한도 위반 펀드는 한도 점검에서 멈추고 사유가 보이
   await expect(note).toContainText("완료된 단계: 주문 계산");
   await expect(note).toContainText("우회하지 않습니다");
   await page.screenshot({ path: test.info().outputPath("e03-recovery.png"), fullPage: false });
+  // 복구 지표(15-2): 실행 기록 화면에 이 거절이 원인별로 잡힌다
+  await page.getByRole("link", { name: "실행 기록" }).click();
+  const stats = page.getByRole("region", { name: "복구 지표" });
+  await expect(stats.getByRole("row", { name: /업무 규칙에 따른 거절 \d+건/ })).toBeVisible();
+  await stats.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath("e03-stats.png"), fullPage: false });
 });

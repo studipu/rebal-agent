@@ -461,6 +461,32 @@
         "title": "AuditRecord",
         "type": "object"
       },
+      "AutoRetryStats": {
+        "properties": {
+          "exhausted": {
+            "description": "그중 시도를 다 쓰고 실패로 끝난 run",
+            "title": "Exhausted",
+            "type": "integer"
+          },
+          "recovered": {
+            "description": "그중 결국 문서까지 간 run",
+            "title": "Recovered",
+            "type": "integer"
+          },
+          "runs": {
+            "description": "워커가 자동으로 다시 시도한 run (시도 2번 이상)",
+            "title": "Runs",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runs",
+          "recovered",
+          "exhausted"
+        ],
+        "title": "AutoRetryStats",
+        "type": "object"
+      },
       "CanDecide": {
         "description": "지금 로그인한 사람이 결재할 수 있나 (결재 대기일 때만). reason: 못 하는 이유, warning: 알림(막지는 않음).",
         "properties": {
@@ -2082,6 +2108,111 @@
         "title": "RecoveryOut",
         "type": "object"
       },
+      "RecoveryStats": {
+        "description": "복구 지표 (설계 15-2). 기간 안에 만든 run 을 결과·원인별로 센 기준선. 숫자는 서버가 계산한다.\n\noutcomes 키: ok / info / fallback / retry_wait / failed / refused / in_progress.\ncauses 키: diagnosis 의 원인 종류 (external_temporary 등).",
+        "properties": {
+          "auto_retry": {
+            "$ref": "#/components/schemas/AutoRetryStats"
+          },
+          "causes": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Causes",
+            "type": "object"
+          },
+          "n_runs": {
+            "title": "N Runs",
+            "type": "integer"
+          },
+          "not_measured": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Not Measured",
+            "type": "array"
+          },
+          "outcomes": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Outcomes",
+            "type": "object"
+          },
+          "reruns": {
+            "$ref": "#/components/schemas/RerunStats"
+          },
+          "since": {
+            "title": "Since",
+            "type": "string"
+          },
+          "until": {
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since",
+          "until",
+          "n_runs",
+          "outcomes",
+          "causes",
+          "auto_retry",
+          "reruns",
+          "not_measured"
+        ],
+        "title": "RecoveryStats",
+        "type": "object"
+      },
+      "RerunStats": {
+        "properties": {
+          "count": {
+            "description": "사람이 '다시 실행'으로 만든 run",
+            "title": "Count",
+            "type": "integer"
+          },
+          "recovered_chains": {
+            "description": "복구 소요 시간을 잴 수 있었던 사슬 수",
+            "title": "Recovered Chains",
+            "type": "integer"
+          },
+          "recovery_minutes_max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovery Minutes Max"
+          },
+          "recovery_minutes_median": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "원 run 실패 → 다시 실행으로 문서가 만들어질 때까지 (분, 중앙값)",
+            "title": "Recovery Minutes Median"
+          },
+          "succeeded": {
+            "description": "그중 문서까지 간 run",
+            "title": "Succeeded",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "succeeded",
+          "recovered_chains"
+        ],
+        "title": "RerunStats",
+        "type": "object"
+      },
       "ReviewState": {
         "properties": {
           "at": {
@@ -3694,6 +3825,119 @@
           }
         },
         "summary": "Funds",
+        "tags": [
+          "misc"
+        ]
+      }
+    },
+    "/api/v1/recovery-stats": {
+      "get": {
+        "description": "복구 지표: 기간(run 을 만든 날짜, 기본 최근 30일) 안의 실행을 결과·원인별로 센다.\n자동 재시도·다시 실행 횟수와 복구 소요 시간(분) 포함. 조회 권한이면 볼 수 있다.",
+        "operationId": "recoveryStats",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Until"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryStats"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Recovery Stats",
         "tags": [
           "misc"
         ]

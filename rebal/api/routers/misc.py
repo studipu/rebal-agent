@@ -1,15 +1,17 @@
-"""/api/v1/funds · /audit · /status — 조회 전용."""
+"""/api/v1/funds · /audit · /status · /recovery-stats — 조회 전용."""
 
 from __future__ import annotations
+
+from datetime import date
 
 from fastapi import APIRouter, Depends
 
 from ...core import audit as audit_log
 from ...rebalancing import service as rebalancing
 from ..deps import Auth, viewer
-from ..errors import service_call
+from ..errors import Problem, service_call
 from ..schemas.common import PROBLEM_RESPONSES
-from ..schemas.misc import AuditOut, FundsOut, StatusOut
+from ..schemas.misc import AuditOut, FundsOut, RecoveryStats, StatusOut
 from ..schemas.runs import DisclosureFund
 from ..views import with_tz
 
@@ -53,3 +55,14 @@ def disclosure_funds(a: Auth = Depends(viewer)):
     from ...disclosure.portfolios import list_funds
 
     return service_call(a, list_funds, actor_kw=False)
+
+
+@router.get("/recovery-stats", response_model=RecoveryStats)
+def recovery_stats(a: Auth = Depends(viewer), since: date | None = None, until: date | None = None):
+    """복구 지표: 기간(run 을 만든 날짜, 기본 최근 30일) 안의 실행을 결과·원인별로 센다.
+    자동 재시도·다시 실행 횟수와 복구 소요 시간(분) 포함. 조회 권한이면 볼 수 있다."""
+    from ...jobs import metrics
+
+    if since and until and since > until:
+        raise Problem(422, "since 는 until 보다 늦을 수 없습니다")
+    return metrics.recovery_stats(since, until)
