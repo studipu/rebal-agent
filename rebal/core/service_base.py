@@ -9,7 +9,15 @@ from . import audit, runs
 
 
 class Refused(Exception):
-    """규칙상 진행할 수 없음 (한도 위반, 검증 실패, 순서 위반 등). 에이전트가 우회하면 안 되는 거절."""
+    """규칙상 진행할 수 없음 (한도 위반, 검증 실패, 순서 위반 등). 에이전트가 우회하면 안 되는 거절.
+
+    cause: 업무 규칙이 아니라 설정 문제 같은 다른 원인일 때 원인 종류(rebal.jobs.diagnosis 의 cause).
+    응답에 함께 실려 실행 결과 안내가 "규칙에 따라 멈춤" 대신 맞는 안내를 하게 한다.
+    """
+
+    def __init__(self, message: str, cause: str | None = None):
+        super().__init__(message)
+        self.cause = cause
 
 
 BRIEF_KEYS = ("run_id", "passed", "blocked_by", "warnings", "failed", "refused", "reason", "path", "source",
@@ -57,6 +65,8 @@ def audited(tool: str, action: str = "run"):
                 result = fn(*args, **kwargs)
             except Refused as e:
                 result = {"refused": True, "reason": str(e)}
+                if e.cause:
+                    result["cause"] = e.cause
                 if run_id:
                     result["run_id"] = run_id
             # 새 run 을 만든 도구는 결과의 run_id 날짜로 기록

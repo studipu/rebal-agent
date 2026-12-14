@@ -27,7 +27,7 @@ from datetime import datetime
 from ..auth import accounts, policy
 from ..auth.principal import Principal, acting_as
 from ..db import repo
-from . import queue
+from . import diagnosis, queue
 
 log = logging.getLogger("rebal.jobs")
 
@@ -119,20 +119,9 @@ def _refusal(step: str, result: dict) -> str | None:
 
 
 def is_retryable(e: Exception) -> bool:
-    """외부 호출 오류인가 (다시 해 보면 될 수도 있는 오류). 키가 틀린 것처럼 다시 해도 같은 오류는 아니다."""
-    import httpx
-
-    from ..disclosure.dart import DartError
-
-    if isinstance(e, DartError):
-        return e.status not in {"010", "011", "012", "100", "101", "901"}  # 키·IP·입력 문제는 다시 해도 같다
-    if isinstance(e, httpx.HTTPError | ConnectionError | TimeoutError):
-        return True
-    try:
-        import anthropic
-    except ImportError:  # pragma: no cover
-        return False
-    return isinstance(e, anthropic.APIConnectionError | anthropic.RateLimitError | anthropic.InternalServerError)
+    """외부 호출 일시 오류인가 (다시 해 보면 될 수도 있는 오류). 키가 틀린 것처럼 다시 해도 같은 오류는 아니다.
+    판단은 diagnosis.classify_error 한 곳에서 한다 (화면의 원인 안내와 어긋나지 않게)."""
+    return diagnosis.classify_error(e)[0] == "external_temporary"
 
 
 def principal_for(job: dict) -> Principal:
@@ -292,16 +281,23 @@ def execute(job: dict, worker_id: str, clock: Callable[[], datetime]) -> dict:
                     skip_rest(rest)
                     return done("refused", str(e))
                 except Exception as e:
-                    if is_retryable(e):
-                        msg = f"외부 서비스 오류: {e}"
-                        mark(name, "failed", error=msg, finished=True)
+                    # 외부 오류의 원문은 저장·표시하지 않는다 (DART HTTP 오류 원문에는 인증키가 든 주소가 있다)
+                    cause, safe = diagnosis.classify_error(e)
+                    if cause == "external_temporary":
+                        msg = f"외부 서비스 오류: {safe}"
+                        log.warning("작업 %s (%s) 단계 %s 외부 오류 (%s): %s", jid, run_id, name, type(e).__name__,
+                                    diagnosis.redact(str(e)))
+                        mark(name, "failed", error=msg, result={"cause": cause}, finished=True)
                         j = queue.retry_later(jid, worker_id, msg, clock())
                         if j.get("status") == "failed":
                             _skip_rest(run_id, rest)
                         return {"job_id": jid, "run_id": run_id, "status": j.get("status"), "error": msg}
-                    log.exception("작업 %s (%s) 단계 %s 처리 중 오류", jid, run_id, name)
-                    msg = "처리 중 오류가 났습니다. 서버 기록을 확인하세요."
-                    mark(name, "failed", error=msg, finished=True)
+                    if cause == "internal":
+                        log.exception("작업 %s (%s) 단계 %s 처리 중 오류", jid, run_id, name)
+                    else:
+                        log.warning("작업 %s (%s) 단계 %s 실패: %s", jid, run_id, name, safe)
+                    msg = safe
+                    mark(name, "failed", error=msg, result={"cause": cause}, finished=True)
                     skip_rest(rest)
                     return done("failed", msg)
 

@@ -8,6 +8,7 @@ import { DisclosureReview } from "../components/DisclosureReview";
 import { SubmitBriefing } from "../components/BriefingReview";
 import { ApprovalPanel } from "../components/ApprovalPanel";
 import { AuditTable } from "../components/AuditTable";
+import { RecoveryNote } from "../components/RecoveryNote";
 import { Loading, PageError, StateTag } from "../components/common";
 import { cx } from "../lib/ui";
 import { RunProgressView, RunSteps, useRunEvents } from "../components/RunProgress";
@@ -77,6 +78,7 @@ export function RunDetail() {
           </div>
         )}
       </div>
+      <RecoveryNote rec={d.recovery} />
       <div className={d.kind === "disclosure" && d.status === "draft" ? s.docCol : s.desk}>
         <DocView d={d} />
         {(d.kind !== "disclosure" || (d.approval && d.approval.status !== "draft")) && <ApprovalPanel run={d} onChanged={refresh} />}
@@ -189,7 +191,8 @@ function DocView({ d }: { d: Detail }) {
   const orders = rb?.orders ?? [];
   return (
     <div className={s.docCol}>
-      {isBlocked(d.status) && (
+      {/* 서버의 실행 결과 안내(RecoveryNote)가 있으면 그쪽이 사유·할 일을 모두 말하므로 겹쳐 띄우지 않는다 */}
+      {isBlocked(d.status) && !d.recovery && (
         <div className={ui.banner}>
           <strong>한도 점검 또는 검증을 통과하지 못해 주문지를 만들지 않았습니다.</strong>
           아래 점검 결과에서 사유를 확인하세요. 화면에서는 우회할 수 없습니다.

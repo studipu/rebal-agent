@@ -948,6 +948,45 @@ export interface components {
             positions_after: components["schemas"]["PositionAfterRow"][];
             validation?: components["schemas"]["ValidationOut"] | null;
         };
+        /**
+         * RecoveryOut
+         * @description 실패·다시 시도 대기·일부 대체 처리의 안내 (읽기 전용). 문제가 없으면 RunDetail.recovery 는 null.
+         *
+         *     state: retry_wait / failed / refused / fallback(완료 · 일부 대체)
+         *     cause: external_temporary / external_auth / input / business_rule / permission / worker_restart / internal
+         *            (fallback 은 null)
+         *     message: 무슨 일이 있었나, impact: 결과에 미친 영향(어디까지 됐나), action: 사용자가 할 일.
+         *     외부 서비스의 오류 원문·키·토큰은 담지 않는다.
+         */
+        RecoveryOut: {
+            /** Action */
+            action: string;
+            /** Attempts */
+            attempts: number | null;
+            /** Cause */
+            cause: ("external_temporary" | "external_auth" | "input" | "business_rule" | "permission" | "worker_restart" | "internal") | null;
+            /** Cause Label */
+            cause_label: string | null;
+            /** Done Steps */
+            done_steps: string[];
+            /** Impact */
+            impact: string;
+            /** Max Attempts */
+            max_attempts: number | null;
+            /** Message */
+            message: string;
+            /** Next Retry At */
+            next_retry_at: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "retry_wait" | "failed" | "refused" | "fallback";
+            /** Step */
+            step: string | null;
+            /** Title */
+            title: string;
+        };
         /** ReviewState */
         ReviewState: {
             /** At */
@@ -1012,6 +1051,7 @@ export interface components {
             /** Kind */
             kind: string;
             rebalancing?: components["schemas"]["RebalancingDetail"] | null;
+            recovery?: components["schemas"]["RecoveryOut"] | null;
             run: components["schemas"]["RunInfo"];
             /** Run Id */
             run_id: string;

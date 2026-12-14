@@ -12,6 +12,7 @@ export type RunPage = S["RunPage"];
 export type RunDetail = S["RunDetail"];
 export type Step = S["StepOut"];
 export type Job = S["JobOut"];
+export type Recovery = S["RecoveryOut"];
 export type CanDecide = S["CanDecide"];
 export type RunAccepted = S["RunAccepted"];
 export type RunRequest = S["RunRequest"];

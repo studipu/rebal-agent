@@ -38,7 +38,6 @@ def main(argv=None) -> int:
               "다른 주소로 열면 같은 네트워크의 다른 컴퓨터가 접속할 수 있습니다.", file=sys.stderr)
         return 2
 
-    import logging
 
     import uvicorn
 
@@ -51,12 +50,13 @@ def main(argv=None) -> int:
         print(f"API·화면 서버: {a.host}:{a.port} 에서 대기 (컨테이너 내부용. 브라우저는 앞단 nginx 주소로 접속)")
         if not os.environ.get("REBAL_PUBLIC_ORIGINS", "").strip():
             print("경고: REBAL_PUBLIC_ORIGINS 가 비어 있습니다. 화면에서 보내는 요청이 Origin 검사에서 거절될 수 있습니다.")
+    from ..jobs.diagnosis import setup_logging
+
+    setup_logging()  # httpx 주소 기록 끄기·키 가리기 포함 (워커를 따로 띄워도 이 프로세스 로그에 적용)
     stop = None
     if not a.no_worker:
         from ..jobs.worker import start_thread
 
-        logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-        logging.getLogger("alembic").setLevel(logging.WARNING)  # DB 구조 확인 기록은 생략
         _, stop = start_thread(with_schedule=not a.no_schedule)
         print("작업 워커: 이 프로세스 안에서 실행 중" + ("" if not a.no_schedule else " (아침 브리핑 예약 꺼짐)"))
     else:

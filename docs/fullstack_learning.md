@@ -984,3 +984,13 @@ cd frontend && npm run build && npm run demo:record     # docs/demo.gif 다시 �
 코드 읽기 순서: `pages/Disclosure.tsx`의 펀드 선택 → `jobs/service.py`의 보유 스냅숏 → `disclosure/service.py`의 수집 범위 → `disclosure/review.py`의 검토 기록 → `components/DisclosureReview.tsx`의 화면 갱신. 숫자는 서버에서 계산하고 화면은 결과를 표시한다. `tests/test_disclosure_review.py`에서는 같은 종목을 가진 두 펀드가 서로 공시를 누락시키지 않는지, 검토 기록이 승인 상태와 문서 내용을 바꾸지 않는지를 확인한다.
 
 개선 시 생각할 질문: 새 실행에서도 이전 확인 상태를 유지할 것인가? 정정 공시가 오면 어느 검토를 다시 열 것인가? 현재는 실행마다 미확인으로 시작해 과거 판단을 무조건 재사용하지 않는다. 실행 간 통합을 추가하려면 펀드·접수번호·보유 기준일의 관계부터 정해야 한다.
+
+### 2026-12-14: 실패 안내는 "판단하는 곳"을 하나로
+
+"다시 시도할 오류인가"를 워커가 정하고, "화면에 뭐라고 안내할까"를 화면이 따로 정하면 언젠가 둘이 어긋난다(화면은 "자동으로 다시 합니다"라는데 워커는 포기). 그래서 `jobs/diagnosis.py` 의 `classify_error` 한 곳이 원인 종류를 정하고, 워커(`is_retryable`)와 안내(`diagnose`)가 같은 결과를 쓴다. 화면(`RecoveryNote.tsx`)은 서버가 준 문장을 보여 주기만 한다.
+
+외부 오류의 원문은 그대로 저장하지 않는다. 라이브러리 오류 문장에는 요청 주소가 통째로 들어가기도 하고, DART 는 인증키를 주소에 붙인다. 원문은 개발자용 로그에(키를 가려서), 사용자에게는 분류된 문장만.
+
+코드 읽기 순서: `jobs/pipeline.py` 의 `except Exception` → `jobs/diagnosis.py` → `api/views.py` 의 `run_detail` 끝부분 → `components/RecoveryNote.tsx`. 시험은 `tests/test_recovery.py` 가 원인 종류마다 하나씩 실제로 실패를 일으켜 본다.
+
+개선 시 생각할 질문: 재실행 버튼을 붙이면 원 실행과 새 실행을 어떻게 잇나? 같은 버튼을 두 번 누르면? 공시는 "이미 본 공시" 기록 때문에 재실행 결과가 달라질 수 있는데 저장된 원본을 다시 쓸 것인가?
