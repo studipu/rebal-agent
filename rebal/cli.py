@@ -8,6 +8,7 @@
 기능 2 공시 브리핑 (실제 DART, .env 에 DART_API_KEY 필요)
     uv run python -m rebal.cli brief [--date YYYY-MM-DD] [--lookback N]
     uv run python -m rebal.cli ingest [--days 7] [--end YYYY-MM-DD]   # 시장 전체 공시를 DB 에 저장
+    uv run python -m rebal.cli documents                              # 펀드 종목 공시의 빠진 원문만 채우기
 
 실행 주체
 - `--email <내 이메일>` 을 앞에 붙이면 (비밀번호는 실행 중에 물어봄) 그 사람으로 실행한다.
@@ -56,9 +57,25 @@ def _ingest(argv: list[str], actor: str) -> int:
     r = store.ingest(bgn, end, actor=actor, sector_limit=a.sector_limit)
     print(f"  상태 {r['status']} · 받은 공시 {r['n_listed']}건 · 새로 저장 {r['n_new']}건 · "
           f"업종 채움 {r['n_sector_filled']}곳 (남은 회사 {r['n_sector_pending']}곳)")
+    print(f"  펀드 종목 원문: 저장 {r['n_docs_saved']}건 (남은 공시 {r['n_docs_pending']}건)")
     if r["error"]:
         print(f"  참고: {r['error']}")
     return 0 if r["status"] in ("ok", "partial") else 1
+
+
+def _documents() -> int:
+    from rebal.core.service_base import Refused
+    from rebal.disclosure import service, store
+
+    try:
+        saved, pending, stop = store.fill_documents(service.live_client())
+    except Refused as e:
+        print(f"오류: {e}")
+        return 1
+    print(f"[공시 원문] 저장 {saved}건 · 남은 공시 {pending}건")
+    if stop:
+        print(f"  참고: {stop}")
+    return 1 if stop else 0
 
 
 def main(argv=None) -> int:
@@ -78,6 +95,8 @@ def main(argv=None) -> int:
         accounts.use_process_account("script")
     if argv and argv[0] == "ingest":
         return _ingest(argv[1:], "human-cli" if email else "script")
+    if argv and argv[0] == "documents":
+        return _documents()
     if argv and argv[0] == "brief":
         from rebal.disclosure.cli import main as brief_main
 

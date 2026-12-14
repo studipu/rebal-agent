@@ -8,13 +8,27 @@ F1: run·단계·승인·승인 이력·실행 기록·공시 확인 목록.
 F2: 사용자·로그인 세션·API 토큰, 결재·실행 기록에 "누가"(사용자 ID).
 F3: 작업 큐(jobs), 산출 파일 목록(artifacts), run 상태(runs.status), 단계 상태·시각·오류(run_steps).
 공시 저장 1단계: 회사(companies)·공시(disclosures)·수집 기록(disclosure_ingests).
+공시 저장 2단계: 공시 원문(disclosure_documents).
 """
 
 from __future__ import annotations
 
 from datetime import date, datetime
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Index, Integer, MetaData, String, Text, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    LargeBinary,
+    MetaData,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -235,6 +249,26 @@ class Disclosure(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime)
 
 
+class DisclosureDocument(Base):
+    """공시 원문 (2단계). 펀드 보유 종목의 공시만. 받은 원본(raw_zip)과 해석한 조각(blocks)을 함께 둔다.
+
+    blocks 의 모양과 번호는 rebal.disclosure.document 참고. 해석 방법(parser_version)이 바뀌면 raw_zip 으로 다시 해석한다.
+    """
+
+    __tablename__ = "disclosure_documents"
+
+    rcept_no: Mapped[str] = mapped_column(ForeignKey("disclosures.rcept_no", ondelete="CASCADE"), primary_key=True)
+    status: Mapped[str] = mapped_column(String(16))  # ok / unavailable(DART 에 원문 파일 없음) / failed(해석 실패)
+    parser_version: Mapped[int] = mapped_column(Integer)
+    blocks: Mapped[list] = mapped_column(Json, default=list)
+    n_blocks: Mapped[int] = mapped_column(Integer, default=0)
+    n_chars: Mapped[int] = mapped_column(Integer, default=0)
+    raw_zip: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)  # 화면 조회 때는 읽지 않는다
+    raw_sha256: Mapped[str | None] = mapped_column(String(64))
+    error: Mapped[str | None] = mapped_column(Text)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime)
+
+
 class DisclosureIngest(Base):
     """공시 수집 한 번의 기록 (예약 실행·CLI). 화면의 "마지막 업데이트"와 실패 확인에 쓴다."""
 
@@ -249,6 +283,8 @@ class DisclosureIngest(Base):
     n_new: Mapped[int] = mapped_column(Integer, default=0)  # 새로 저장한 공시 수
     n_sector_filled: Mapped[int] = mapped_column(Integer, default=0)  # 이번에 업종을 채운 회사 수
     n_sector_pending: Mapped[int] = mapped_column(Integer, default=0)  # 아직 업종이 없는 회사 수
+    n_docs_saved: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # 이번에 저장한 원문 수 (2단계)
+    n_docs_pending: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # 아직 원문이 없는 펀드 종목 공시 수
     error: Mapped[str | None] = mapped_column(Text)
     started_at: Mapped[datetime] = mapped_column(DateTime, index=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime)

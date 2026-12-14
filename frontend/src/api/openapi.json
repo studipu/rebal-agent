@@ -806,6 +806,58 @@
         "title": "DisclosureDetail",
         "type": "object"
       },
+      "DisclosureDocumentOut": {
+        "properties": {
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentBlock"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "disclosure": {
+            "$ref": "#/components/schemas/StoredDisclosure"
+          },
+          "document": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DocumentMeta"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          },
+          "stock_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stock Code"
+          }
+        },
+        "required": [
+          "disclosure",
+          "blocks"
+        ],
+        "title": "DisclosureDocumentOut",
+        "type": "object"
+      },
       "DisclosureFund": {
         "properties": {
           "asof": {
@@ -954,6 +1006,115 @@
           "history"
         ],
         "title": "DisclosureReviewItem",
+        "type": "object"
+      },
+      "DocumentBlock": {
+        "description": "원문 조각. h 제목 · p 문단 · img 그림 자리 → text, table → rows.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "rows": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "$ref": "#/components/schemas/DocumentCell"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rows"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "type": {
+            "enum": [
+              "h",
+              "p",
+              "table",
+              "img"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type"
+        ],
+        "title": "DocumentBlock",
+        "type": "object"
+      },
+      "DocumentCell": {
+        "properties": {
+          "cs": {
+            "default": 1,
+            "title": "Cs",
+            "type": "integer"
+          },
+          "h": {
+            "default": false,
+            "title": "H",
+            "type": "boolean"
+          },
+          "rs": {
+            "default": 1,
+            "title": "Rs",
+            "type": "integer"
+          },
+          "t": {
+            "title": "T",
+            "type": "string"
+          }
+        },
+        "required": [
+          "t"
+        ],
+        "title": "DocumentCell",
+        "type": "object"
+      },
+      "DocumentMeta": {
+        "properties": {
+          "fetched_at": {
+            "title": "Fetched At",
+            "type": "string"
+          },
+          "n_blocks": {
+            "title": "N Blocks",
+            "type": "integer"
+          },
+          "n_chars": {
+            "title": "N Chars",
+            "type": "integer"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "n_blocks",
+          "n_chars",
+          "sha256",
+          "fetched_at"
+        ],
+        "title": "DocumentMeta",
         "type": "object"
       },
       "DocumentOut": {
@@ -1459,6 +1620,14 @@
             ],
             "title": "Finished At"
           },
+          "n_docs_pending": {
+            "title": "N Docs Pending",
+            "type": "integer"
+          },
+          "n_docs_saved": {
+            "title": "N Docs Saved",
+            "type": "integer"
+          },
           "n_listed": {
             "title": "N Listed",
             "type": "integer"
@@ -1500,7 +1669,9 @@
           "end",
           "n_listed",
           "n_new",
-          "n_sector_pending"
+          "n_sector_pending",
+          "n_docs_saved",
+          "n_docs_pending"
         ],
         "title": "IngestRecord",
         "type": "object"
@@ -3197,6 +3368,23 @@
             "title": "Corrected",
             "type": "boolean"
           },
+          "document_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ok",
+                  "unavailable",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "저장한 원문: ok / unavailable(DART 에 원문 파일 없음) / failed(해석 실패) / null(아직 받지 않음)",
+            "title": "Document Status"
+          },
           "flr_nm": {
             "anyOf": [
               {
@@ -4333,6 +4521,118 @@
           }
         },
         "summary": "Ingest Status",
+        "tags": [
+          "disclosures"
+        ]
+      }
+    },
+    "/api/v1/disclosures/{rcept_no}": {
+      "get": {
+        "description": "공시 하나와 저장된 원문 조각 (펀드 보유 종목만 원문이 있다). next_offset 으로 이어 받는다.",
+        "operationId": "getDisclosureDocument",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rcept_no",
+            "required": true,
+            "schema": {
+              "pattern": "^\\d{14}$",
+              "title": "Rcept No",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DisclosureDocumentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Disclosure Document",
         "tags": [
           "disclosures"
         ]

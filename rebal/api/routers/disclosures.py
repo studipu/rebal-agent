@@ -5,13 +5,13 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Path, Query
 
 from ...disclosure import store
 from ..deps import Auth, viewer
 from ..errors import Problem, service_call
 from ..schemas.common import PROBLEM_RESPONSES
-from ..schemas.disclosures import CompanyInfo, IngestStatus, StockDisclosures
+from ..schemas.disclosures import CompanyInfo, DisclosureDocumentOut, IngestStatus, StockDisclosures
 
 router = APIRouter(prefix="/disclosures", tags=["disclosures"], responses=PROBLEM_RESPONSES)
 
@@ -41,3 +41,10 @@ def stock_disclosures(a: Auth = Depends(viewer), stock_code: str = Query(..., pa
                       before: str | None = Query(None, pattern=r"^\d{14}$", description="앞 쪽의 마지막 접수번호 (next_before)")):
     """한 종목의 저장된 공시, 최신순."""
     return service_call(a, store.for_stock, stock_code, limit, before, actor_kw=False)
+
+
+@router.get("/{rcept_no}", response_model=DisclosureDocumentOut)
+def disclosure_document(a: Auth = Depends(viewer), rcept_no: str = Path(..., pattern=r"^\d{14}$"),
+                        offset: int = Query(0, ge=0), limit: int = Query(200, ge=1, le=500)):
+    """공시 하나와 저장된 원문 조각 (펀드 보유 종목만 원문이 있다). next_offset 으로 이어 받는다."""
+    return service_call(a, store.document_page, rcept_no, offset, limit, actor_kw=False)

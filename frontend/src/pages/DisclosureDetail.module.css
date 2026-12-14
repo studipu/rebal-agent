@@ -1,0 +1,20 @@
+/* 공시 원문: 흰 종이 위에 제목·문단·표. 넓은 표는 표 상자 안에서만 옆으로 민다. */
+.meta { margin: 0 0 var(--s4); overflow-wrap: anywhere; }
+.docWrap { margin-top: var(--s6); }
+.doc { background: var(--sheet); border: 1px solid var(--rule); padding: var(--s5); max-width: 960px; }
+.doc > :first-child { margin-top: 0; }
+.h { font: 600 16px/1.5 var(--ui); margin: var(--s5) 0 var(--s3); white-space: pre-line; overflow-wrap: anywhere; }
+.p { margin: 0 0 var(--s3); white-space: pre-line; overflow-wrap: anywhere; }
+.img { margin: 0 0 var(--s3); color: var(--ink-2); font-size: 13px; }
+.tableWrap { overflow-x: auto; margin: 0 0 var(--s4); }
+.table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.table td, .table th {
+  border: 1px solid var(--rule); padding: 6px var(--s2); text-align: left; vertical-align: top;
+  white-space: pre-line; min-width: 56px; font-variant-numeric: tabular-nums;
+}
+.table th { background: #f5f6f5; font-weight: 600; }
+.more { margin-top: var(--s4); }
+
+@media (max-width: 860px) {
+  .doc { padding: var(--s4) var(--s3); }
+}

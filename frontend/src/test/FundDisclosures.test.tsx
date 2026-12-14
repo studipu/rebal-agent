@@ -11,12 +11,12 @@ const fund = {
   ],
 };
 const ingest = { status: "ok", actor: "scheduler", bgn: "2026-12-06", end: "2026-12-08", n_listed: 5, n_new: 5,
-  n_sector_pending: 0, error: null, started_at: "2026-12-08T07:30:00", finished_at: "2026-12-08T07:31:00" };
+  n_sector_pending: 0, n_docs_saved: 0, n_docs_pending: 0, error: null, started_at: "2026-12-08T07:30:00", finished_at: "2026-12-08T07:31:00" };
 const status = { last: ingest, last_success: ingest, n_stored: 5, stored_from: "2026-12-07", stored_to: "2026-12-08" };
 const item = (no: string, title: string, extra = {}) => ({
   rcept_no: no, rcept_dt: `${no.slice(0, 4)}-${no.slice(4, 6)}-${no.slice(6, 8)}`, corp_name: "가상전자", title,
   report_nm: title, corrected: false, flr_nm: "가상전자", rm: null, category: "other", category_name: "기타",
-  importance: "low", classified_by: "rule", url: `https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${no}`, ...extra,
+  importance: "low", classified_by: "rule", document_status: "ok", url: `https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${no}`, ...extra,
 });
 
 function server(over: Record<string, () => Response> = {}) {
@@ -49,7 +49,10 @@ test("첫 종목의 공시가 최신순으로, 원문 링크·분류·정정 표
   ]);
   expect(rows[0]).toHaveTextContent("정정");
   expect(rows[1]).toHaveTextContent("중요유상증자");
-  const link = within(rows[1]!).getByRole("link", { name: /유상증자결정/ });
+  // 제목 → 앱 안의 저장된 원문, 옆의 "DART 원문" → DART 사이트 새 창
+  expect(within(rows[1]!).getByRole("link", { name: "유상증자결정" })).toHaveAttribute("href", "/disclosures/20261207000002?fund=TEST");
+  expect(rows[1]).not.toHaveTextContent("저장된 원문 없음");
+  const link = within(rows[1]!).getByRole("link", { name: /DART 원문/ });
   expect(link).toHaveAttribute("href", "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261207000002");
   expect(link).toHaveAttribute("target", "_blank");
   expect(screen.getByText(/저장된 공시 5건/)).toHaveTextContent("마지막 업데이트 12-08 07:31 (완료)");

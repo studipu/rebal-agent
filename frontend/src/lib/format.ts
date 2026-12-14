@@ -15,6 +15,9 @@ export const clock = (iso?: string | null) => {
   return isNaN(d.getTime()) ? "" : d.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Seoul" });
 };
 
+/** 공시 중요도 */
+export const IMPORTANCE: Record<string, string> = { high: "중요", medium: "참고", low: "일반" };
+
 export const KIND: Record<string, string> = { disclosure: "공시 브리핑", rebalancing: "리밸런싱 주문" };
 
 export const STATE: Record<string, string> = {

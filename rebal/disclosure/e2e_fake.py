@@ -84,6 +84,24 @@ def _corp_zip() -> bytes:
     return buf.getvalue()
 
 
+def _document_zip(rcept_no: str) -> bytes:
+    """가상 공시 원문. 첫 회사는 HTML(거래소 공시 모양), 둘째 회사는 DART XML 모양."""
+    html = rcept_no[9] == "1"
+    if html:
+        body = ('<html><head><title>x</title></head><body><div class="xforms_title"><span>유상증자 결정</span></div>'
+                '<table><tr><td rowspan="2">1. 신주의 종류와 수</td><td>보통주식 (주)</td><td>1,000,000</td></tr>'
+                '<tr><td>기타주식 (주)</td><td>-</td></tr></table>'
+                '<p>가상 회사의 시험용 원문입니다.</p></body></html>')
+    else:
+        body = ('<?xml version="1.0" encoding="utf-8"?><DOCUMENT><BODY><SECTION-1><TITLE>전환사채권 발행결정</TITLE>'
+                '<TABLE><TBODY><TR><TH>구분</TH><TH>내용</TH></TR><TR><TD>사채의 권면총액 (원)</TD><TE>8,000,000,000</TE></TR>'
+                '</TBODY></TABLE><P>가상 회사의 시험용 원문입니다.</P></SECTION-1></BODY></DOCUMENT>')
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr(f"{rcept_no}.xml", body)
+    return buf.getvalue()
+
+
 def _name(corp_code: str) -> tuple[str, str]:
     for c, s, n in COMPANIES:
         if c == corp_code:
@@ -99,6 +117,8 @@ class FakeDartClient:
 
     def get_zip(self, endpoint: str, params: dict) -> bytes:
         self.calls.append((endpoint, params))
+        if endpoint == "document.xml":
+            return _document_zip(params["rcept_no"])
         if endpoint != "corpCode.xml":
             raise ValueError(f"가짜 DART 에 없는 자료: {endpoint}")
         return _corp_zip()

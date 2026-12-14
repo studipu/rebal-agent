@@ -2,17 +2,16 @@
    공시는 서버가 매일(07:30·18:30) 시장 전체를 받아 DB 에 쌓아 둔다. 이 화면은 읽기만 한다.
    주소 ?fund=&stock= 로 고른 펀드·종목이 남아 새로 고치거나 링크로 보내도 같은 화면이 열린다. */
 import { useRef, type KeyboardEvent } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { CompanyInfo, DisclosureFund, IngestStatus, StockDisclosures } from "../api/types";
 import { Loading, PageError } from "../components/common";
-import { pct, time } from "../lib/format";
+import { IMPORTANCE, pct, time } from "../lib/format";
 import { cx } from "../lib/ui";
 import ui from "../components/ui.module.css";
 import s from "./FundDisclosures.module.css";
 
-const IMPORTANCE: Record<string, string> = { high: "중요", medium: "참고", low: "일반" };
 const INGEST: Record<string, string> = { ok: "완료", partial: "일부 완료", failed: "실패", running: "진행 중" };
 
 function UpdateNote({ st }: { st: IngestStatus }) {
@@ -42,7 +41,7 @@ function UpdateNote({ st }: { st: IngestStatus }) {
   );
 }
 
-function DisclosureList({ stockCode, name }: { stockCode: string; name: string }) {
+function DisclosureList({ stockCode, name, fundId }: { stockCode: string; name: string; fundId: string }) {
   const q = useInfiniteQuery({
     queryKey: ["stock-disclosures", stockCode],
     queryFn: ({ pageParam }) =>
@@ -61,15 +60,16 @@ function DisclosureList({ stockCode, name }: { stockCode: string; name: string }
           <li key={d.rcept_no} className={s.item}>
             <span className={s.date}>{d.rcept_dt}</span>
             <div className={s.body}>
-              <a className={s.title} href={d.url} target="_blank" rel="noopener noreferrer">
-                {d.title}
-                <span className={ui.srOnly}> (DART 원문, 새 창)</span>
-              </a>
+              <Link className={s.title} to={`/disclosures/${d.rcept_no}?fund=${encodeURIComponent(fundId)}`}>{d.title}</Link>
               <p className={s.meta}>
                 <span className={cx(s.imp, d.importance === "high" && s.high)}>{IMPORTANCE[d.importance]}</span>
                 {d.category_name}
                 {d.corrected && <span className={s.tag}>정정</span>}
                 {d.flr_nm && d.flr_nm !== d.corp_name && <> · 제출 {d.flr_nm}</>}
+                {d.document_status !== "ok" && <span>저장된 원문 없음</span>}
+                <a href={d.url} target="_blank" rel="noopener noreferrer">
+                  DART 원문<span className={ui.srOnly}> {d.title} (새 창)</span>
+                </a>
               </p>
             </div>
           </li>
@@ -123,7 +123,7 @@ export function FundDisclosures() {
     <>
       <h1 className={ui.pageTitle}>펀드 공시</h1>
       <p className={ui.lede}>
-        펀드 보유 종목을 고르면 그 종목의 DART 공시가 최신순으로 나옵니다. 제목을 누르면 DART 원문이 새 창으로 열립니다.
+        펀드 보유 종목을 고르면 그 종목의 DART 공시가 최신순으로 나옵니다. 제목을 누르면 저장해 둔 원문이 열리고, DART 사이트의 원문도 새 창으로 볼 수 있습니다.
         공시는 매일 07:30·18:30에 시장 전체를 받아 저장합니다.
       </p>
       <UpdateNote st={status.data} />
@@ -163,7 +163,7 @@ export function FundDisclosures() {
             {selected && (
               <section id="stock-panel" role="tabpanel" aria-labelledby={`tab-${selected.stock_code}`} className={s.panel}>
                 <h2 className={ui.section}>{selected.name} 공시</h2>
-                <DisclosureList key={selected.stock_code} stockCode={selected.stock_code} name={selected.name} />
+                <DisclosureList key={selected.stock_code} stockCode={selected.stock_code} name={selected.name} fundId={fund.fund_id} />
               </section>
             )}
           </div>
