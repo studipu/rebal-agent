@@ -994,3 +994,13 @@ cd frontend && npm run build && npm run demo:record     # docs/demo.gif 다시 �
 코드 읽기 순서: `jobs/pipeline.py` 의 `except Exception` → `jobs/diagnosis.py` → `api/views.py` 의 `run_detail` 끝부분 → `components/RecoveryNote.tsx`. 시험은 `tests/test_recovery.py` 가 원인 종류마다 하나씩 실제로 실패를 일으켜 본다.
 
 개선 시 생각할 질문: 재실행 버튼을 붙이면 원 실행과 새 실행을 어떻게 잇나? 같은 버튼을 두 번 누르면? 공시는 "이미 본 공시" 기록 때문에 재실행 결과가 달라질 수 있는데 저장된 원본을 다시 쓸 것인가?
+
+### 2026-12-14: "다시 실행"은 고치기가 아니라 새로 만들기
+
+실패한 run 을 그 자리에서 다시 돌리면 "무엇이 언제 실패했고 누가 다시 했는지"가 지워진다. 그래서 원 run 은 그대로 두고 새 run 을 만들어 `rerun_of` 로 잇는다. 감사 기록·결재 기록이 바뀌지 않는다.
+
+중복 방지는 화면(버튼을 잠깐 막기)만으로는 부족하다. 두 탭, 두 사람, 재전송이 있다. 그래서 세 겹: 화면은 같은 Idempotency-Key 를 쓰고, 서버는 같은 키면 처음 응답을 주고, 마지막으로 DB 유니크 제약(`rerun_of`)이 동시에 들어온 요청 중 하나만 받는다. `test_concurrent_reruns_make_only_one_new_run` 이 스레드 4개로 확인한다.
+
+"같은 입력"은 생각보다 까다롭다. 처음 요청 때는 입력을 확인하면서 그 시점의 보유 스냅숏을 찍고 기준일을 정한다. 다시 실행 때 그 함수를 또 부르면 새 스냅숏·새 기준일이 되어 다른 문서가 된다(리뷰에서 실제로 잡힌 버그). 그래서 원 run 이 저장해 둔 입력을 그대로 쓴다(`jobs/service.py` 의 `_frozen_input`).
+
+코드 읽기 순서: `components/RecoveryNote.tsx` 의 `Rerun` → `api/routers/runs.py` 의 `rerun` → `jobs/service.py` 의 `rerun_run`·`_frozen_input` → `jobs/diagnosis.py` 의 `rerun_check` → `migrations/versions/0005_runs_rerun_of.py`.

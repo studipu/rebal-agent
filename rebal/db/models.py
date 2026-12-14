@@ -93,6 +93,9 @@ class Run(Base):
     # invalidated / exported / incomplete). 작업·결재·단계 기록에서 계산해 저장해 둔다 (repo.sync_run_status).
     # 목록을 상태로 거르고 커서로 넘길 때 DB 가 바로 쓸 수 있게 열로 둔다.
     status: Mapped[str] = mapped_column(String(24), index=True, default="incomplete", server_default="incomplete")
+    # 15-2: 사용자가 "다시 실행"으로 만든 run 이면 원 run. 원 run 은 그대로 두고 새 run 으로 기록한다.
+    # 유니크: 원 run 하나에서 다시 실행은 한 번만 (동시에 눌러도 DB 가 하나만 받는다). 또 실패하면 새 run 에서 다시 실행.
+    rerun_of: Mapped[str | None] = mapped_column(ForeignKey("runs.run_id", ondelete="SET NULL"), unique=True)
 
     steps: Mapped[list[RunStep]] = relationship(back_populates="run", order_by="RunStep.seq",
                                                 cascade="all, delete-orphan")

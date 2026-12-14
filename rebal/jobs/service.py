@@ -12,6 +12,7 @@ from datetime import date, datetime
 from ..auth import policy
 from ..auth.principal import Principal, acting_as
 from ..core import audit, paths
+from ..db import repo
 from . import pipeline, queue
 
 EVENTS_URL = "/api/v1/runs/{run_id}/events"
@@ -79,7 +80,8 @@ def _body(job: dict) -> dict:
 
 def request_run(p: Principal | None, kind: str, params: dict, idempotency_key: str | None = None,
                 at: datetime | None = None, actor: str | None = None,
-                system_key: str | None = None) -> tuple[dict, bool]:
+                system_key: str | None = None, rerun_of: str | None = None,
+                frozen: tuple[dict, date, str, dict] | None = None) -> tuple[dict, bool]:
     """실행을 요청한다. 돌려주는 값: (응답 본문 {run_id, job_id, status, events_url}, 새로 만들었나).
 
     - 권한: run:<종류> (예약 실행 계정은 공시 브리핑만). 없으면 PermissionDenied → 거절도 실행 기록에 남긴다.
@@ -100,7 +102,8 @@ def request_run(p: Principal | None, kind: str, params: dict, idempotency_key: s
                           {"refused": True, "denied": True, "reason": denied})
         raise policy.PermissionDenied(denied)
 
-    clean, asof, subject, meta = _params(kind, params, at)
+    # frozen: 다시 실행은 원 run 의 입력을 그대로 쓴다 (보유 스냅숏을 다시 찍거나 기준일을 새로 정하지 않게)
+    clean, asof, subject, meta = frozen or _params(kind, params, at)
     if system_key is not None and not system_key.startswith(SYSTEM_KEY_PREFIX):
         raise ValueError(f"system_key 는 {SYSTEM_KEY_PREFIX} 로 시작해야 합니다")
     stored_key = system_key or (scoped_key(p, idempotency_key) if idempotency_key else None)
@@ -115,7 +118,7 @@ def request_run(p: Principal | None, kind: str, params: dict, idempotency_key: s
         kind=kind, asof=asof, subject=subject, meta=meta, steps=pipeline.step_names(kind),
         payload={"params": clean, "actor": actor}, requested_by_id=p.user_id, on_behalf_of_id=p.on_behalf_of_id,
         token_id=p.token_id,
-        idempotency_key=stored_key, at=at, code_version=paths.code_version())
+        idempotency_key=stored_key, at=at, code_version=paths.code_version(), rerun_of=rerun_of)
     if not created and (job["kind"] != kind or job["payload"].get("params") != clean):
         raise IdempotencyMismatch("같은 Idempotency-Key 로 다른 내용의 요청이 이미 있습니다. 새 요청이면 새 키를 쓰세요")
     if created:
@@ -123,3 +126,77 @@ def request_run(p: Principal | None, kind: str, params: dict, idempotency_key: s
             audit.log(asof, "request_run", actor, {"kind": kind, **clean, "run_id": job["run_id"]},
                       {"run_id": job["run_id"], "status": "queued"})
     return _body(job), created
+
+
+class RerunRefused(ValueError):
+    """다시 실행할 수 없음 (HTTP 409). existing: 이미 다시 실행해 만든 run 이 있으면 그 ID."""
+
+    def __init__(self, message: str, existing: str | None = None):
+        super().__init__(message)
+        self.existing = existing
+
+
+def rerun_run(p: Principal | None, run_id: str, idempotency_key: str | None = None,
+              at: datetime | None = None, actor: str | None = None) -> tuple[dict, bool]:
+    """실패·멈춘 run 을 같은 입력으로 **새 run** 으로 다시 실행한다 (설계 15-2 2단계).
+
+    - 원 run 의 기록·산출물·결재 기록은 바꾸지 않는다. 새 run 의 rerun_of 가 원 run 을 가리킨다.
+    - 허용 조건은 diagnosis.rerun_check 한 곳: 다시 시도 대기·업무 규칙 거절·입력 문제는 막는다.
+    - 권한은 일반 실행 요청과 같다 (request_run 의 run:<종류> 검사). 새 run 은 누른 사람의 요청으로 기록된다.
+    - 원 run 하나에 다시 실행은 한 번 (runs.rerun_of 유니크). 같은 Idempotency-Key 로 다시 보내면 처음 응답을 준다.
+    - 공시 브리핑: 실패한 run 은 "이미 본 공시"로 표시하지 않으므로(초안을 만든 뒤에만 표시) 새로 수집해도 빠지는 공시가 없다.
+    """
+    from sqlalchemy.exc import IntegrityError
+
+    from . import diagnosis
+
+    run = repo.get_run(run_id)
+    job = queue.latest_for_run(run_id)
+    if run is None or job is None:
+        raise FileNotFoundError(f"run 이 없습니다: {run_id}")
+    kind = run["kind"]
+    denied = policy.deny_reason(p, policy.run_action(kind))  # 권한부터 (상태 안내보다 먼저 403)
+    if denied:
+        raise policy.PermissionDenied(denied)
+    child = repo.rerun_child(run_id)
+    if child:
+        replay = queue.latest_for_run(child)
+        if idempotency_key and p is not None and replay and replay["idempotency_key"] == scoped_key(p, idempotency_key):
+            return _body(replay), False
+        raise RerunRefused(f"이미 다시 실행했습니다: {child}", existing=child)
+    rec = diagnosis.diagnose(kind, run["status"], repo.list_steps(run_id), job)
+    ok, why = diagnosis.rerun_check(rec["state"], rec["cause"]) if rec else (False, None)
+    if not ok:
+        raise RerunRefused(why or "실패하거나 멈춘 실행만 다시 실행할 수 있습니다.")
+    frozen = _frozen_input(run, job)
+    try:
+        body, created = request_run(p, kind, frozen[0], idempotency_key, at=at, actor=actor, rerun_of=run_id,
+                                    frozen=frozen)
+    except IntegrityError as e:  # 다른 요청이 한발 먼저 다시 실행함 (rerun_of 유니크)
+        raise RerunRefused("이미 다시 실행했습니다.", existing=repo.rerun_child(run_id)) from e
+    if not created and repo.get_run(body["run_id"])["rerun_of"] != run_id:
+        # 원래 실행 요청에 쓴 키를 다시 실행에 쓰면 원 요청의 응답이 돌아온다 → 새 run 이 생긴 것처럼 보이지 않게
+        raise RerunRefused("이 Idempotency-Key 는 다른 요청에 이미 쓰였습니다. 새 키로 다시 보내세요.")
+    if created:
+        with acting_as(p):
+            audit.log(date.fromisoformat(run["asof"]), "rerun_run", actor or (p.actor_kind if p else "unknown"),
+                      {"run_id": run_id}, {"new_run_id": body["run_id"], "status": "queued"})
+    return body, created
+
+
+def _frozen_input(run: dict, job: dict) -> tuple[dict, date, str, dict]:
+    """원 run 의 입력을 그대로: (작업 입력, 기준일, 대상 이름, run 정보).
+
+    - 리밸런싱: 원 요청에 기준일이 없었어도 원 run 의 기준일로 고정한다 (그 사이 새 시장 데이터가 생겨도 같은 입력).
+    - 공시 브리핑: 펀드 보유 스냅숏은 원 run 이 얼려 둔 것을 쓴다. 새로 찍으면 다른 문서가 되고,
+      스냅숏이 빠지면 관심 종목 브리핑이 되어 "이미 본 공시"를 남겨 다음 아침 브리핑의 공시를 가져간다.
+    """
+    clean = dict(job["payload"]["params"])
+    asof = date.fromisoformat(run["asof"])
+    if run["kind"] == "rebalancing":
+        clean["asof"] = asof.isoformat()
+        return clean, asof, clean["fund_id"], {"fund_id": clean["fund_id"]}
+    meta = {"lookback_days": clean.get("lookback_days", 1)}
+    if clean.get("fund_snapshot"):
+        meta["fund_snapshot"] = clean["fund_snapshot"]
+    return clean, asof, "BRIEF", meta

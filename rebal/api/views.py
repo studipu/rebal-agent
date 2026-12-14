@@ -151,7 +151,8 @@ def run_detail(p: Principal, run_id: str) -> dict:
             "draft_meta": read_json(d / "draft_meta.json"),
             "audit": [r for r in audit.read(meta["asof"]) if (r.get("inputs") or {}).get("run_id") == run_id
                       or (r.get("result") or {}).get("run_id") == run_id],
-            "rebalancing": None, "disclosure": None, "recovery": None}
+            "rebalancing": None, "disclosure": None, "recovery": None,
+            "rerun_of": meta.get("rerun_of"), "rerun": repo.rerun_child(run_id)}
     if kind == "disclosure":
         an = read_json(d / "analysis.json")
         from ..disclosure.review import items
