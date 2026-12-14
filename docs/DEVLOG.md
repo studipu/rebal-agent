@@ -886,3 +886,19 @@ uv run pytest -q
 - 시연·E2E 는 Claude 키가 없어 모든 문서에 노란 안내가 붙던 것이 회색 참고로 바뀐다.
 - **PR #13 CI 실패를 놓침**: 마지막에 시험 파일에 import 한 줄을 넣고 ruff 를 다시 돌리지 않아 lint(import 순서) 실패한 채 머지됐다. 시험은 로컬 SQLite·PostgreSQL 에서 통과했지만 CI 는 lint 단계에서 멈춰 시험까지 가지 않았다. 이 PR 에서 고침. 앞으로 PR 을 올린 뒤 CI 결과를 확인하고 알린다.
 - 확인: `tests/test_recovery.py` 19개, SQLite **611 passed, 2 skipped**, PostgreSQL **612 passed, 1 skipped**, ruff(uvx)·OpenAPI 일치, 프론트 lint·typecheck·Vitest 73·build, E2E 10/10.
+
+### 프로젝트 정리 문서 갱신 (2026-12-14)
+
+- 기준 커밋 `23f1919`(PR #14, 마지막 기능 커밋 `06690bd`)까지 로컬 이력·주요 diff·개발 기록·현재 코드를 대조했다. 별도 CHANGELOG 파일은 없고 이 DEVLOG를 변경 이력의 원본으로 사용했다.
+- `troubleshooting_history.md`: 공시 오분류, 반려 후 누락, 4-eyes, 실제 DB 접근·마이그레이션, SSE 경쟁 조건, 펀드 검토 전환·CSRF, 키 노출, 복구 안내·스냅숏 보존, CI 실패 누락을 문제 → 원인 → 시도 → 해결 → 검증/한계로 정리했다.
+- `cv_summary.md`·`project_walkthrough.md`의 F5 기준 설명을 F8 이후 내부 검토·실패 안내·새 run 재실행까지 갱신하고 README에 링크했다. F8의 커밋 날짜(12-12)와 기존 로그 날짜(12-13)는 구분했다.
+- 테스트 수치는 최근 기록(SQLite 611, PostgreSQL 612, Vitest 73, E2E 10)을 인용한 것이며 이번 작업에서 다시 실행한 결과가 아니다. PR #13의 CI 실패 후 merge, 재실행 버튼 E2E 미구현, 실제 LLM 성공·효과 지표 미확인도 명시했다.
+- 문서만 변경했다. 사용자 DB·계정·로그는 열지 않았고 기존 `tests/conftest.py` 미커밋 변경은 그대로 두었다. 상대 링크·참조 커밋·공백 검사를 수행했다.
+
+### pytest 속도 (2026-12-14)
+- 측정: 시험 본문(call) 합 약 42초, **준비(setup) 합 약 60초**. 시험마다 `home` 이 새 DB 를 만들고 계정 5개를 만든다. cProfile 로 보니 준비 시간의 약 2/3 가 비밀번호 해시(argon2, 일부러 느린 운영 설정), 나머지 대부분이 Alembic 마이그레이션 전체 실행이었다.
+- 고침 (`tests/conftest.py` 만, 운영 코드는 그대로):
+  - 시험 계정은 임시 DB 에만 있는 가짜라 가벼운 argon2 설정(time 1, memory 1 MiB)을 쓴다. 운영 설정은 `PRODUCTION_HASHER` 로 남겨 `test_production_password_hasher_is_not_weakened` 가 기본값·OWASP 하한(19 MiB) 그대로인지 확인.
+  - SQLite 는 최신 구조만 있는 빈 DB 파일을 한 번 만들어 복사해 쓴다. 이미 최신인 DB 는 마이그레이션 도구를 띄우지 않고 버전 표만 확인(PostgreSQL 도 해당). 최신이 아니면 원래대로 마이그레이션 → 마이그레이션 시험은 영향 없음.
+- 결과: SQLite **101초 → 40초**, PostgreSQL **115초 → 70초**. 시험 개수·결과 동일 (SQLite 612 passed, 2 skipped / PostgreSQL 613 passed, 1 skipped).
+- 측정 중 계정 생성·DB 비우기 함수를 직접 부르는 스크립트는 보안 훅에 막혀(에이전트가 계정·DB 기록을 바꾸는 명령), 우회하지 않고 기존 시험을 cProfile 로 돌려 측정했다.
