@@ -1004,3 +1004,9 @@ cd frontend && npm run build && npm run demo:record     # docs/demo.gif 다시 �
 "같은 입력"은 생각보다 까다롭다. 처음 요청 때는 입력을 확인하면서 그 시점의 보유 스냅숏을 찍고 기준일을 정한다. 다시 실행 때 그 함수를 또 부르면 새 스냅숏·새 기준일이 되어 다른 문서가 된다(리뷰에서 실제로 잡힌 버그). 그래서 원 run 이 저장해 둔 입력을 그대로 쓴다(`jobs/service.py` 의 `_frozen_input`).
 
 코드 읽기 순서: `components/RecoveryNote.tsx` 의 `Rerun` → `api/routers/runs.py` 의 `rerun` → `jobs/service.py` 의 `rerun_run`·`_frozen_input` → `jobs/diagnosis.py` 의 `rerun_check` → `migrations/versions/0005_runs_rerun_of.py`.
+
+### 2026-12-14: 느린 시험은 "본문"보다 "준비"를 먼저 본다
+
+`pytest --durations=0` 의 setup/call 을 나눠 더해 보면 어디가 느린지 바로 보인다. 이 프로젝트는 시험 본문보다 매번 하는 준비(새 DB·계정)가 더 오래 걸렸다. 그다음 `python -m cProfile -m pytest 파일` 로 준비 안에서 무엇이 무거운지 찾았다: 비밀번호 해시와 마이그레이션.
+
+비밀번호 해시는 원래 느리라고 만든 것(무차별 대입 방어)이라 운영에서는 그대로 두고, 가짜 계정만 쓰는 시험에서만 가볍게 한다. 이때 "시험용 설정이 운영으로 새지 않았나"를 확인하는 시험을 같이 둔다.

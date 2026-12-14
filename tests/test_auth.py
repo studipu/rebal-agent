@@ -536,3 +536,14 @@ def test_cli_users_and_tokens_listing_has_no_secrets(home, capsys):
     out = capsys.readouterr().out
     assert "prep@test.local" in out and "목록 확인" in out
     assert "argon2" not in out and raw not in out and "password" not in out
+
+
+def test_production_password_hasher_is_not_weakened():
+    """시험은 속도를 위해 가벼운 해시 설정을 쓴다(conftest). 운영 설정은 argon2 기본값 그대로여야 한다."""
+    from argon2 import PasswordHasher
+    from conftest import PRODUCTION_HASHER
+
+    default = PasswordHasher()
+    assert (PRODUCTION_HASHER.time_cost, PRODUCTION_HASHER.memory_cost, PRODUCTION_HASHER.parallelism) == \
+        (default.time_cost, default.memory_cost, default.parallelism)
+    assert PRODUCTION_HASHER.memory_cost >= 19 * 1024  # OWASP 권장 하한 (19 MiB)

@@ -62,6 +62,65 @@ if _pg_problem:
     pytest.exit(_pg_problem, returncode=4)
 
 
+# ---------------- 시험 속도 (2026-12-14) ----------------
+# 시험 하나마다 home 이 새 DB·계정 5개를 만든다. 시간의 대부분이 두 곳이었다 (시험 600여 개 × 매번):
+# 1) 비밀번호 해시(argon2): 운영은 일부러 느린 설정이다. 시험 계정은 임시 DB 에만 있는 가짜라
+#    가벼운 설정으로 바꾼다. 운영 설정은 PRODUCTION_HASHER 로 남겨 두고 test_auth 가 약해지지 않았는지 확인한다.
+# 2) DB 구조 만들기(Alembic 마이그레이션 전체): SQLite 는 한 번 만든 최신 구조 파일을 복사해 쓰고,
+#    이미 최신인 DB 는 마이그레이션 도구를 띄우지 않고 버전 표만 확인한다 (PostgreSQL 도 같은 DB 라 해당).
+from argon2 import PasswordHasher  # noqa: E402
+
+from rebal.auth import accounts as _accounts  # noqa: E402
+from rebal.db import session as _session  # noqa: E402
+
+PRODUCTION_HASHER = _accounts._ph
+_accounts._ph = PasswordHasher(time_cost=1, memory_cost=1024, parallelism=1)
+
+_real_ensure_schema = _session.ensure_schema
+_HEAD: list[str] = []
+
+
+def _head_revision() -> str:
+    if not _HEAD:
+        from alembic.config import Config
+        from alembic.script import ScriptDirectory
+
+        from rebal.core import paths
+
+        cfg = Config(str(paths.PACKAGE_ROOT / "alembic.ini"))
+        cfg.set_main_option("script_location", str(paths.PACKAGE_ROOT / "migrations"))
+        _HEAD.append(ScriptDirectory.from_config(cfg).get_current_head())
+    return _HEAD[0]
+
+
+def _fast_ensure_schema(eng) -> None:
+    """이미 최신(head)이면 바로 끝, 아니면 원래대로 마이그레이션."""
+    from sqlalchemy import inspect, text
+
+    with eng.connect() as conn:
+        if inspect(conn).has_table("alembic_version"):
+            if conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == _head_revision():
+                return
+    _real_ensure_schema(eng)
+
+
+_session.ensure_schema = _fast_ensure_schema
+_SQLITE_TEMPLATE: list[Path] = []
+
+
+def _sqlite_template() -> Path:
+    """최신 구조만 있는 빈 SQLite 파일 (시험 프로세스에서 한 번 만든다)."""
+    if not _SQLITE_TEMPLATE:
+        from sqlalchemy import create_engine
+
+        f = Path(tempfile.mkdtemp(prefix="rebal-test-template-")) / "rebal.db"
+        eng = create_engine(f"sqlite:///{f}")
+        _real_ensure_schema(eng)
+        eng.dispose()
+        _SQLITE_TEMPLATE.append(f)
+    return _SQLITE_TEMPLATE[0]
+
+
 @pytest.fixture
 def home(tmp_path, monkeypatch):
     """임시 프로젝트 폴더 + 빈 DB + 테스트 계정. 기본 실행 주체는 작성자(preparer)."""
@@ -71,6 +130,9 @@ def home(tmp_path, monkeypatch):
     import make_data
 
     make_data.main([])
+    if not os.environ.get("REBAL_DATABASE_URL"):  # SQLite: 최신 구조 파일을 복사해 시작 (마이그레이션 생략)
+        (tmp_path / "state").mkdir(exist_ok=True)
+        shutil.copyfile(_sqlite_template(), tmp_path / "state" / "rebal.db")
     from rebal.auth.principal import set_process_principal
     from rebal.db import session
 
