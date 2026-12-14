@@ -464,6 +464,7 @@ def test_not_editing_tools_match_registry():
     새 도구를 추가하면서 목록을 안 고치면 여기서 알려 준다."""
     import rebal.core.tools  # noqa: F401  @audited 등록을 위해 불러온다
     import rebal.disclosure.service  # noqa: F401
+    import rebal.disclosure.review  # noqa: F401  review_disclosure (혼자 돌릴 때도 등록되게)
     import rebal.rebalancing.service  # noqa: F401
     from rebal.core.service_base import TOOL_ACTIONS
 

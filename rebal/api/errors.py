@@ -81,6 +81,7 @@ def service_call(a, fn, *args, actor_kw: bool = True, **kwargs):
     from ..auth.principal import acting_as
     from ..core import approval
     from ..disclosure.dart import DartError
+    from ..jobs.service import RerunRefused
     from ..rebalancing.adapters.common import AdapterError
 
     try:
@@ -94,6 +95,8 @@ def service_call(a, fn, *args, actor_kw: bool = True, **kwargs):
         raise Problem(409, str(e), "not-allowed-now") from e
     except FileNotFoundError as e:
         raise Problem(404, str(e)) from e
+    except RerunRefused as e:  # ValueError 보다 먼저: 입력 오류(422)가 아니라 지금 상태에서 불가(409)
+        raise Problem(409, str(e), "rerun-not-allowed", **({"existing_run_id": e.existing} if e.existing else {})) from e
     except (KeyError, ValueError, AdapterError) as e:
         raise Problem(422, str(e)) from e
     except DartError as e:  # 예상된 외부 오류 (DART 점검·한도 초과 등). 메시지에 키는 없다

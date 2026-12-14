@@ -361,6 +361,7 @@ class RecoveryOut(BaseModel):
     cause: external_temporary / external_auth / input / business_rule / permission / worker_restart / internal
            (fallback 은 null)
     message: 무슨 일이 있었나, impact: 결과에 미친 영향(어디까지 됐나), action: 사용자가 할 일.
+    rerunnable: 같은 입력으로 새 run 을 만들 수 있나(상태·원인 기준. 권한은 따로), rerun_note: 막는 이유.
     외부 서비스의 오류 원문·키·토큰은 담지 않는다."""
 
     state: Literal["retry_wait", "failed", "refused", "fallback"]
@@ -376,6 +377,8 @@ class RecoveryOut(BaseModel):
     attempts: int | None
     max_attempts: int | None
     next_retry_at: str | None
+    rerunnable: bool = False
+    rerun_note: str | None = None
 
 
 class RunDetail(BaseModel):
@@ -395,6 +398,8 @@ class RunDetail(BaseModel):
     rebalancing: RebalancingDetail | None = None
     disclosure: DisclosureDetail | None = None
     recovery: RecoveryOut | None = None
+    rerun_of: str | None = None  # 이 run 이 "다시 실행"으로 만들어졌으면 원 run
+    rerun: str | None = None  # 이 run 을 다시 실행해 만든 run (있으면)
 
 
 class DecisionIn(BaseModel):

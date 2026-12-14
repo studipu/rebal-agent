@@ -183,7 +183,8 @@ def _fallback(kind: str, draft_meta: dict | None, missing: list[str]) -> dict | 
                       "나머지 종목의 결과는 그대로 확인할 수 있습니다.",
             "action": "내용을 확인하고 평소처럼 검토하세요. 누락 종목은 DART 에서 직접 확인하세요." if missing else
                       "내용을 확인하고 평소처럼 검토하세요.",
-            "step": None, "done_steps": [], "attempts": None, "max_attempts": None, "next_retry_at": None}
+            "step": None, "done_steps": [], "attempts": None, "max_attempts": None, "next_retry_at": None,
+            "rerunnable": False, "rerun_note": None}
 
 
 def _cause_of(step: dict | None, job: dict | None, status: str) -> str:
@@ -198,6 +199,33 @@ def _cause_of(step: dict | None, job: dict | None, status: str) -> str:
     if "되살림" in err:  # queue.reclaim_stale: 워커가 멈춰 작업을 되돌림 (실행 중이던 단계는 pending 으로)
         return "worker_restart"
     return "external_temporary" if "외부 서비스 오류" in err else "internal"
+
+
+# 다시 실행(새 run)을 막는 원인: 같은 입력이면 같은 결과이고, 업무 규칙은 우회하면 안 된다
+NO_RERUN = {
+    "business_rule": ("업무 규칙에 따른 거절은 다시 실행으로 우회할 수 없습니다. "
+                      "입력을 바꾸려면 새로 요청해 점검·결재를 다시 거치세요."),
+    "input": "같은 입력으로 다시 실행해도 결과가 같습니다. 요청 값을 고쳐 새로 요청하세요.",
+}
+
+
+RERUN_OK = {"external_temporary", "external_auth", "permission", "worker_restart", "internal"}
+
+
+def rerun_check(state: str, cause: str | None) -> tuple[bool, str | None]:
+    """이 상태·원인이면 "다시 실행"(같은 입력으로 새 run)을 허용하나. (허용, 막는 이유).
+
+    - 다시 시도 대기: 워커가 이어서 하고 있으니 새 run 을 만들지 않는다 (중복 실행 방지).
+    - 실패·멈춤: 업무 규칙·입력 문제만 막는다. 외부 장애·설정·계정 문제는 고친 뒤 다시 실행할 수 있다.
+    권한(누가 다시 실행할 수 있나)은 여기서 보지 않는다 — 실행 요청과 같은 권한 검사(run:<종류>)를 서버가 한다.
+    """
+    if state == "retry_wait":
+        return False, "자동으로 이어서 하는 중이라 다시 실행할 필요가 없습니다."
+    if state not in ("failed", "refused"):
+        return False, None
+    if cause in RERUN_OK:  # 허용 목록: 새 원인 종류가 생기면 기본은 막힌다
+        return True, None
+    return False, NO_RERUN.get(cause, "이 원인으로 멈춘 실행은 다시 실행할 수 없습니다. 새로 요청하세요.")
 
 
 def diagnose(kind: str, status: str, steps: list[dict], job: dict | None,
@@ -231,7 +259,9 @@ def diagnose(kind: str, status: str, steps: list[dict], job: dict | None,
               if done else "완료된 단계가 없고, 결재할 문서는 만들어지지 않았습니다.")
     if retry_wait:
         impact = f"완료된 단계({', '.join(done) or '없음'})는 다시 하지 않고, 멈춘 단계부터 이어서 합니다."
+    rerunnable, note = rerun_check("retry_wait" if retry_wait else status, cause)
     return {"state": "retry_wait" if retry_wait else status, "title": title, "cause": cause,
+            "rerunnable": rerunnable, "rerun_note": note,
             "cause_label": CAUSE_LABEL[cause], "message": msg, "impact": impact,
             "action": ACTION_EXHAUSTED.get(cause, ACTION[cause]) if status == "failed" else ACTION[cause],
             "step": problem["step"] if problem else None, "done_steps": done,

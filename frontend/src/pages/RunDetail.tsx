@@ -66,6 +66,7 @@ export function RunDetail() {
           <dl className={s.meta}>
             <div><dt>상태</dt><dd><StateTag status={isBlocked(d.status) ? d.status : d.approval?.status || d.status} /></dd></div>
             <div><dt>run</dt><dd>{runId}</dd></div>
+            {d.rerun_of && <div><dt>다시 실행</dt><dd><Link to={`/runs/${encodeURIComponent(d.rerun_of)}`}>원 실행 {d.rerun_of}</Link></dd></div>}
             {src && <div><dt>문장 출처</dt><dd>{src}</dd></div>}
             <div><dt>코드 버전</dt><dd>{(d.run.code_version ?? "").slice(0, 7)}</dd></div>
           </dl>
@@ -78,7 +79,7 @@ export function RunDetail() {
           </div>
         )}
       </div>
-      <RecoveryNote rec={d.recovery} />
+      <RecoveryNote rec={d.recovery} run={d} />
       <div className={d.kind === "disclosure" && d.status === "draft" ? s.docCol : s.desk}>
         <DocView d={d} />
         {(d.kind !== "disclosure" || (d.approval && d.approval.status !== "draft")) && <ApprovalPanel run={d} onChanged={refresh} />}

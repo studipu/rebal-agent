@@ -262,6 +262,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runs/{run_id}/rerun": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rerun
+         * @description 실패·멈춘 run 을 같은 입력으로 새 run 으로 다시 실행한다. 원 run 은 바꾸지 않는다.
+         *
+         *     업무 규칙 거절·입력 문제·다시 시도 대기 중이거나 이미 다시 실행했으면 409 (이미 있으면 existing_run_id).
+         *     권한은 실행 요청과 같다 (403). 같은 Idempotency-Key 로 다시 보내면 처음 응답 (Idempotent-Replayed: true).
+         */
+        post: operations["rerun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs/{run_id}/submit-review": {
         parameters: {
             query?: never;
@@ -956,6 +979,7 @@ export interface components {
          *     cause: external_temporary / external_auth / input / business_rule / permission / worker_restart / internal
          *            (fallback 은 null)
          *     message: 무슨 일이 있었나, impact: 결과에 미친 영향(어디까지 됐나), action: 사용자가 할 일.
+         *     rerunnable: 같은 입력으로 새 run 을 만들 수 있나(상태·원인 기준. 권한은 따로), rerun_note: 막는 이유.
          *     외부 서비스의 오류 원문·키·토큰은 담지 않는다.
          */
         RecoveryOut: {
@@ -977,6 +1001,13 @@ export interface components {
             message: string;
             /** Next Retry At */
             next_retry_at: string | null;
+            /** Rerun Note */
+            rerun_note?: string | null;
+            /**
+             * Rerunnable
+             * @default false
+             */
+            rerunnable: boolean;
             /**
              * State
              * @enum {string}
@@ -1052,6 +1083,10 @@ export interface components {
             kind: string;
             rebalancing?: components["schemas"]["RebalancingDetail"] | null;
             recovery?: components["schemas"]["RecoveryOut"] | null;
+            /** Rerun */
+            rerun?: string | null;
+            /** Rerun Of */
+            rerun_of?: string | null;
             run: components["schemas"]["RunInfo"];
             /** Run Id */
             run_id: string;
@@ -2272,6 +2307,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExportOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    rerun: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunAccepted"];
                 };
             };
             /** @description Unauthorized */

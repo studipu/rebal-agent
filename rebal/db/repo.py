@@ -61,7 +61,13 @@ def _run_dict(run: Run, users: dict[int, dict]) -> dict:
     return {"run_id": run.run_id, "kind": run.kind, "asof": run.asof.isoformat(),
             "created_at": _iso(run.created_at), "code_version": run.code_version, **run.meta,
             "created_by_id": run.created_by_id, "created_by": users.get(run.created_by_id),
-            "status": run.status, "steps": {st.step: st.value for st in run.steps}}
+            "status": run.status, "steps": {st.step: st.value for st in run.steps}, "rerun_of": run.rerun_of}
+
+
+def rerun_child(run_id: str) -> str | None:
+    """이 run 을 "다시 실행"해서 만든 run 의 ID (없으면 None)."""
+    with session_scope() as s:
+        return s.scalar(select(Run.run_id).where(Run.rerun_of == run_id))
 
 
 def _step_dict(st: RunStep) -> dict:

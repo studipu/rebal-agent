@@ -43,6 +43,8 @@ def _hashes(run_id: str, names: dict[str, str]) -> dict:
 # 여기에 없는 도구는 참여로 센다 (모르는 도구는 결재를 더 막는 쪽으로 — 안전한 방향).
 # service_base.TOOL_ACTIONS 에서 run 이 아닌 도구와 같아야 한다 (테스트가 확인).
 NOT_EDITING = {"review_disclosure", "read_portfolio", "get_run_status", "get_audit_log", "export_approved"}
+# @audited 도구가 아닌 기록 중 문서를 바꾸지 않는 것. rerun_run: 원 run 은 그대로 두고 새 run 을 만든다 (기록만 원 run 에)
+NOT_EDITING_RECORDS = {"rerun_run"}
 
 
 def read(run_id: str) -> dict | None:
@@ -55,8 +57,8 @@ def read(run_id: str) -> dict | None:
     runs.run_dir(run_id)  # 형식 검사
     data = repo.get_approval(run_id)
     if data is not None:
-        data["participant_ids"] = repo.run_participants(run_id, NOT_EDITING)
-        data["unattributed_service"] = repo.has_unattributed_service_call(run_id, NOT_EDITING)
+        data["participant_ids"] = repo.run_participants(run_id, NOT_EDITING | NOT_EDITING_RECORDS)
+        data["unattributed_service"] = repo.has_unattributed_service_call(run_id, NOT_EDITING | NOT_EDITING_RECORDS)
     return data
 
 

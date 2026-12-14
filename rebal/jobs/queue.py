@@ -76,8 +76,8 @@ def latest_for_run(run_id: str) -> dict | None:
 
 def enqueue_run(*, kind: str, asof, subject: str, meta: dict, steps: list[str], payload: dict,
                 requested_by_id: int | None, on_behalf_of_id: int | None, idempotency_key: str | None,
-                at: datetime | None = None, code_version: str = "", token_id: int | None = None
-                ) -> tuple[dict, bool]:
+                at: datetime | None = None, code_version: str = "", token_id: int | None = None,
+                rerun_of: str | None = None) -> tuple[dict, bool]:
     """run 자리를 예약하고(run_id 를 정하고 단계를 '아직'으로 만들어 둠) 작업을 큐에 넣는다. 한 트랜잭션.
 
     돌려주는 값: (작업, 새로 만들었나). 같은 사람·같은 키의 요청이 이미 있으면 그 작업과 False.
@@ -91,7 +91,8 @@ def enqueue_run(*, kind: str, asof, subject: str, meta: dict, steps: list[str], 
         try:
             with session_scope() as s:
                 run = Run(run_id=run_id, kind=kind, asof=asof, subject=subject, created_at=t,
-                          code_version=code_version, meta=meta, created_by_id=requested_by_id, status="queued")
+                          code_version=code_version, meta=meta, created_by_id=requested_by_id, status="queued",
+                          rerun_of=rerun_of)
                 for i, name in enumerate(steps):
                     run.steps.append(RunStep(step=name, seq=i, value=None, updated_at=t, status="pending"))
                 s.add(run)

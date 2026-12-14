@@ -61,6 +61,22 @@ def request_run(req: RunRequest, response: Response, a: Auth = Depends(writer),
     return body
 
 
+@router.post("/{run_id}/rerun", status_code=201, response_model=RunAccepted)
+def rerun(run_id: str, response: Response, a: Auth = Depends(writer),
+          idempotency_key: str | None = Header(None, alias="Idempotency-Key", max_length=128)):
+    """실패·멈춘 run 을 같은 입력으로 새 run 으로 다시 실행한다. 원 run 은 바꾸지 않는다.
+
+    업무 규칙 거절·입력 문제·다시 시도 대기 중이거나 이미 다시 실행했으면 409 (이미 있으면 existing_run_id).
+    권한은 실행 요청과 같다 (403). 같은 Idempotency-Key 로 다시 보내면 처음 응답 (Idempotent-Replayed: true).
+    """
+    _exists_or_404(run_id)
+    body, created = service_call(a, jobs.rerun_run, a.principal, run_id, idempotency_key, actor=a.actor,
+                                 actor_kw=False)
+    if not created:
+        response.headers["Idempotent-Replayed"] = "true"
+    return body
+
+
 # ---------------- 목록·상세 ----------------
 
 def _encode_cursor(c: tuple[datetime, str]) -> str:
