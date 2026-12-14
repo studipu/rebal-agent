@@ -39,3 +39,12 @@ test("틀린 비밀번호: 서버 문장을 보여 주고 비밀번호 칸을 �
   expect(await screen.findByRole("alert")).toHaveTextContent("이메일 또는 비밀번호가 맞지 않습니다.");
   expect(screen.getByLabelText("비밀번호")).toHaveValue("");
 });
+
+test("로그인 화면도 사이드바·탭 아이콘과 같은 브랜드 마크를 쓴다 (예전 '결' 도장 아님)", () => {
+  setup();
+  const head = screen.getByRole("heading", { name: "결재 데스크 로그인" }).closest("div")!.parentElement!;
+  const mark = head.querySelector("img");
+  expect(mark?.getAttribute("src")).toMatch(/favicon\.svg$/);
+  expect(mark?.getAttribute("alt")).toBe("");  // 꾸밈 그림: 화면 낭독기는 건너뜀
+  expect(head).not.toHaveTextContent(/^결/);
+});

@@ -47,7 +47,7 @@ export function Login() {
     <div className={s.wrap}>
       <form className={s.sheet} onSubmit={onSubmit} noValidate aria-labelledby="login-title">
         <div className={s.head}>
-          <span className={s.mark} aria-hidden="true">결</span>
+          <img className={s.mark} src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" width="36" height="36" />
           <div>
             <p className={s.kicker}>rebal 운용 업무</p>
             <h1 className={s.title} id="login-title">결재 데스크 로그인</h1>
