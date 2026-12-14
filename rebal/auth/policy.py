@@ -64,7 +64,7 @@ def can(p: Principal | None, action: str) -> bool:
 
 
 def permissions_of(role: str) -> list[str]:
-    """화면에 알려 줄 권한 목록. 세분된 run:* 에 더해, 하나라도 있으면 "run" 도 넣는다 (예전 화면 호환)."""
+    """화면에 알려 줄 권한 목록. 세분된 run:* 에 더해, 하나라도 있으면 "run" 도 넣는다 (React 화면이 can("run") 을 본다)."""
     perms = set(PERMISSIONS.get(role, ()))
     if any(a.startswith("run:") for a in perms):
         perms.add("run")

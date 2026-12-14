@@ -13,10 +13,10 @@
 - 개발·확인용 실행(스모크 테스트, 샌드박스 서버, 데이터 준비 스크립트)은 반드시 `REBAL_HOME` 을 스크래치 폴더로 주고, 그 설정이 하위 프로세스에도 넘어가는지 확인한다. 실제 `state/rebal.db` 를 쓰는 명령은 돌리지 않는다 (F2 에서 두 번 실제 DB 가 중간 버전으로 바뀌어 복구함).
 
 ## 개발할 때
-- 패키지 관리는 uv. 테스트: `uv run pytest -q` (PostgreSQL 로: `docker compose up -d db` 후 `REBAL_DATABASE_URL=postgresql+psycopg://rebal:rebal@localhost:5432/rebal uv run pytest -q`)
+- 패키지 관리는 uv. 테스트: `uv run pytest -q` (PostgreSQL 로: `docker compose up -d db` 후 시험 전용 DB 를 만들어 `docker compose exec db createdb -U rebal rebal_test` → `REBAL_DATABASE_URL=postgresql+psycopg://rebal:rebal@localhost:5432/rebal_test uv run pytest -q`. 시험은 시작할 때 DB 를 비우므로 개발 DB `rebal`·시연 DB `rebal_demo` 로 돌리지 않는다)
 - DB 구조를 바꾸면 마이그레이션을 만든다: `uv run alembic revision --autogenerate -m "설명"` (CI 의 `alembic check` 가 누락을 잡는다)
 - 풀스택 단계(F1~)는 브랜치 → PR → CI 통과 → 사용자가 merge. 단계마다 DEVLOG 와 `docs/fullstack_learning.md` 학습 노트를 채운다.
-- 웹 화면: `uv run python -m rebal.web` (이 컴퓨터에서만, 포트 8765)
+- 웹 화면: `uv run python -m rebal.web` (이 컴퓨터에서만, http://127.0.0.1:8765/app/ — React 빌드 필요: `cd frontend && npm ci && npm run build`)
 - 데이터 재생성: `uv run python scripts/make_data.py`, 시연 초기화: `bash scripts/reset_demo.sh`
 - 모든 데이터는 가상이다. 실제 회사·고객 데이터를 넣지 않는다. 예외(사용자 승인 2026-12-12): 실제 DART 공시를 보기 위한 공개 상장 종목코드·종목명은 쓸 수 있다. 이때 보유 수량·평가가격·현금 등 운용 정보는 가상이며 파일과 화면에 가상임을 표시한다.
 - 단계를 하나 마치면 `docs/DEVLOG.md`에 무엇을 왜 했는지, 확인 방법을 기록하고 커밋한다.

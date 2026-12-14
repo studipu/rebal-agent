@@ -2,10 +2,10 @@
 
 - API 는 rebal/api 에 있다 (라우터·응답 모양·인증·오류 형식). 여기서는 `/api/v1` 로 붙이기만 한다.
   응답 모양 문서(OpenAPI)는 /api/v1/openapi.json. 프론트의 TypeScript 타입은 scripts/export_openapi.py 로 만든 파일에서.
-- 화면 두 개 (F5 전환 기간):
-  - `/`      예전 바닐라 화면 (static/). F8 에서 지운다.
+- 화면은 React 하나 (F8 에서 예전 바닐라 화면 static/ 을 지웠다):
   - `/app/`  React 화면 (frontend/dist, `npm run build` 결과). 없으면 "빌드하세요" 안내 404.
              파일이 아닌 경로(/app/runs/…)는 index.html 을 준다 (화면 안 주소는 React 가 처리 — SPA fallback).
+  - `/`      `/app/` 으로 보낸다 (307). 빌드가 없으면 따라간 /app/ 이 위의 안내 404 를 보여 준다.
 
 보안 경계
 - 127.0.0.1 에만 연다 (같은 컴퓨터에서만 접속). Host 헤더도 허용 목록만 받는다 (DNS rebinding 방어).
@@ -31,7 +31,6 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
-from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -40,7 +39,6 @@ from ..api import errors as api_errors
 from ..api.deps import ALLOWED_HOSTS
 from ..api.routers import router as v1_router
 
-STATIC = Path(__file__).parent / "static"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # React 화면에 붙이는 보안 헤더. connect-src 'self': API 는 같은 출처(/api/v1)만 부른다.
@@ -54,7 +52,7 @@ APP_SECURITY_HEADERS = {
 }
 NOT_BUILT = ("<!doctype html><meta charset=utf-8><title>프론트 빌드 필요</title>"
              "<p>React 화면이 아직 빌드되지 않았습니다. <code>cd frontend &amp;&amp; npm ci &amp;&amp; npm run build</code> "
-             "후 다시 여세요. 예전 화면은 <a href=\"/\">/</a> 에 있습니다.</p>")
+             "후 다시 여세요.</p>")
 
 class ApiNoStore:
     """/api/v1 아래 응답에 Cache-Control: no-store 를 붙인다 (이미 있던 값도 no-store 로 바꾼다)."""
@@ -77,37 +75,8 @@ class ApiNoStore:
         await self.app(scope, receive, send_no_store)
 
 
-LEGACY_SCREEN_HEADERS = [  # 예전 화면(/, /static): 스크립트를 깨지 않게 CSP 는 frame-ancestors 만
-    (b"x-frame-options", b"DENY"),
-    (b"x-content-type-options", b"nosniff"),
-    (b"content-security-policy", b"frame-ancestors 'none'"),
-]
-
-
-class LegacyScreenHeaders:
-    """예전 바닐라 화면(/ 와 /static/…)에 최소 보안 헤더: 다른 사이트의 iframe 에 못 넣게(클릭재킹), MIME 추측 금지."""
-
-    def __init__(self, app: ASGIApp):
-        self.app = app
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        path = scope.get("path", "") if scope["type"] == "http" else ""
-        if not (path == "/" or path == "/static" or path.startswith("/static/")):
-            await self.app(scope, receive, send)
-            return
-
-        async def send_with_headers(message):
-            if message["type"] == "http.response.start":
-                names = {k for k, _ in LEGACY_SCREEN_HEADERS}
-                headers = [(k, v) for k, v in message.get("headers", []) if k.lower() not in names]
-                message = {**message, "headers": headers + LEGACY_SCREEN_HEADERS}
-            await send(message)
-
-        await self.app(scope, receive, send_with_headers)
-
-
 class AppOnlyGZip:
-    """경로가 /app/ 로 시작하는 응답만 gzip (화면 파일: js·css·html). 나머지(API·SSE·예전 화면)는 그대로."""
+    """경로가 /app/ 로 시작하는 응답만 gzip (화면 파일: js·css·html). 나머지(API·SSE)는 그대로."""
 
     def __init__(self, app: ASGIApp, minimum_size: int = 500):
         self.app = app
@@ -123,7 +92,6 @@ class AppOnlyGZip:
 app = FastAPI(title="rebal API", version="1", docs_url=None, redoc_url=None, openapi_url="/api/v1/openapi.json")
 app.add_middleware(AppOnlyGZip)
 app.add_middleware(ApiNoStore)
-app.add_middleware(LegacyScreenHeaders)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)  # 나중에 붙인 것이 바깥: Host 검사가 먼저
 api_errors.install(app)
 app.include_router(v1_router)
@@ -148,12 +116,15 @@ def healthz():
     return JSONResponse({"status": "ok", "db": "ok"}, headers=headers)
 
 
-@app.get("/", response_class=HTMLResponse, include_in_schema=False)
+@app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)  # HEAD: curl -I 같은 확인에도 같은 답
 def index():
-    return (STATIC / "index.html").read_text(encoding="utf-8")
+    """첫 주소는 React 화면으로 보낸다.
 
-
-app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    307(임시)을 쓴다. 308(영구)은 브라우저가 오래 기억해 두어서, 나중에 / 에 다른 것(예: 안내 페이지)을 두거나
+    주소를 바꾸면 이미 한 번 연 브라우저는 서버에 묻지 않고 옛 주소로 간다. GET 만 받는 주소라 307/308 의
+    "메서드 유지" 차이는 상관없고, /app → /app/ 도 307 이라 맞춘다. 보안 헤더는 /app 과 같은 것을 붙인다.
+    """
+    return RedirectResponse("/app/", status_code=307, headers=APP_SECURITY_HEADERS)
 
 
 # ---------------- React 화면 (/app/) ----------------
