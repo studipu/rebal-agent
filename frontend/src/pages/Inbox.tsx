@@ -51,7 +51,6 @@ export function Inbox() {
   // 빈 결재함의 "만들기" 바로가기는 실행 권한이 있는 업무만. 없으면 안내 한 줄 (실제로 막는 것은 서버)
   const sc = cx(ui.btn, ui.secondary);
   const shortcuts = [
-    canRun("disclosure") && <Link key="d" className={sc} to="/disclosure">오늘 공시 브리핑 만들기</Link>,
     canRun("rebalancing") && <Link key="r" className={sc} to="/rebalancing">리밸런싱 주문 만들기</Link>,
   ].filter(Boolean);
 

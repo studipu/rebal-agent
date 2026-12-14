@@ -28,6 +28,9 @@ COMPANIES = [
 ]
 WATCHLIST = {"companies": [{"stock_code": s, "name": n} for _, s, n in COMPANIES]}
 
+# 회사별 업종 코드 (회사 개황 company.json) — 가상
+INDUTY = {"99000001": "264", "99000002": "211"}
+
 # 회사별 공시 (제목, 구조화 데이터 종류). 중요(high) 2건은 수치까지, 나머지는 분류만
 DISCLOSURES = {
     "99000001": [("유상증자결정", "piicDecsn"), ("임원ㆍ주요주주특정증권등소유상황보고서", None)],
@@ -103,6 +106,16 @@ class FakeDartClient:
     def get_json(self, endpoint: str, params: dict) -> dict:
         self.calls.append((endpoint, params))
         corp, end = params.get("corp_code", ""), params.get("end_de", "")
+        if endpoint == "company.json":
+            if corp not in INDUTY:
+                return {"status": "013", "message": "조회된 데이타가 없습니다."}
+            stock, name = _name(corp)
+            return {"status": "000", "message": "정상", "corp_code": corp, "corp_name": name, "stock_code": stock,
+                    "corp_cls": "Y", "induty_code": INDUTY[corp]}
+        if endpoint == "list.json" and not corp:  # 회사 지정 없이: 시장 전체 (가상 회사 둘)
+            rows = [r for c in DISCLOSURES for r in self.get_json("list.json", {**params, "corp_code": c})["list"]]
+            return {"status": "000", "message": "정상", "page_no": 1, "page_count": 100,
+                    "total_count": len(rows), "total_page": 1, "list": rows}
         items = DISCLOSURES.get(corp)
         if not items or not end:
             return {"status": "013", "message": "조회된 데이타가 없습니다."}

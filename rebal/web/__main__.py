@@ -1,7 +1,7 @@
 """로컬 웹 화면 실행: uv run python -m rebal.web [--host 127.0.0.1] [--port 8765] [--no-browser] [--no-worker] [--no-schedule]
 
 F3: 실행 요청은 작업 큐에 들어가고 워커가 처리한다. 로컬에서 따로 워커를 켜지 않아도 되게,
-기본으로 이 프로세스 안에 워커 스레드 하나를 띄운다 (평일 07:30 공시 브리핑 예약 포함).
+기본으로 이 프로세스 안에 워커 스레드 하나를 띄운다 (매일 07:30·18:30 공시 수집 예약 포함).
 - --no-worker   : 워커를 띄우지 않는다 (python -m rebal.jobs worker 를 따로 켤 때). 예약도 함께 꺼진다
 - --no-schedule : 워커는 띄우되 아침 브리핑 예약은 끈다
 - --host        : 여는 주소. 기본 127.0.0.1 (이 컴퓨터에서만). Docker 컨테이너 안에서는 0.0.0.0 으로 열고
@@ -30,7 +30,7 @@ def main(argv=None) -> int:
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument("--no-worker", action="store_true", help="같은 프로세스 안의 작업 워커를 띄우지 않는다")
-    ap.add_argument("--no-schedule", action="store_true", help="평일 07:30 공시 브리핑 예약을 끈다")
+    ap.add_argument("--no-schedule", action="store_true", help="매일 07:30·18:30 공시 수집 예약을 끈다")
     a = ap.parse_args(argv)
     if a.host not in LOOPBACK and os.environ.get("REBAL_IN_CONTAINER") != "1":
         print(f"--host {a.host} 는 컨테이너 안에서만 쓸 수 있습니다 (REBAL_IN_CONTAINER=1). "

@@ -5,7 +5,7 @@
 | 기능 | 데이터 | 하는 일 | 산출물 |
 |---|---|---|---|
 | **1. 리밸런싱 주문** | 가상 펀드 FUND-A·B·C | 제공사·사무관리사 원본 파일 정리 → 목표 비중 계산 → 한도 점검 → 독립 재계산 검증 → 주문지·증권사 메일 | 주문지 xlsx, 주문 메일 초안 |
-| **2. 공시 브리핑** | **실제 DART OpenAPI** + 학습용 펀드 | 펀드 보유 종목·관심 종목의 새 공시 수집 → 규칙 분류 → 중요 공시 핵심 수치 → 내부 검토용 브리핑 | 브리핑 초안 (markdown) |
+| **2. 공시 모니터링** | **실제 DART OpenAPI** + 학습용 펀드 | 매일 시장 전체 공시를 DB 에 저장(종목·업종·규칙 분류) → 펀드 보유 종목별 최신순 조회. 에이전트·터미널로는 중요 공시 핵심 수치를 붙인 브리핑 초안 | 공시 목록 화면, 브리핑 초안 (markdown) |
 
 - 두 기능 모두 외부로 나가기 전에는 **사람의 결재**(승인자 역할, 4-eyes)를 거칩니다. 에이전트(Claude Code)에게는 결재 수단이 없습니다.
 - **모든 운용 데이터는 가상입니다.** 리밸런싱 펀드·종목·가격은 지어낸 것입니다. 공시 학습용 펀드(`config/disclosure_funds.yaml`)는 실제 DART 공시를 보려고 **공개 상장 종목코드·종목명만** 실제를 쓰고, 보유 수량·평가가격·현금은 가상입니다 (파일과 화면에 표시).
@@ -25,7 +25,7 @@ flowchart LR
     subgraph compose["docker compose (로컬 개발은 python -m rebal.web 한 프로세스)"]
         web["web: nginx<br/>127.0.0.1:8080<br/>/app/ 정적 파일 · 보안 헤더"]
         api["api: FastAPI<br/>/api/v1 · 로그인 · 권한 · 결재"]
-        worker["worker<br/>작업 실행 · 평일 07:30 브리핑 예약"]
+        worker["worker<br/>작업 실행 · 매일 07:30·18:30 공시 수집"]
         db[("PostgreSQL<br/>runs · 결재 · 실행 기록<br/>작업 큐 jobs · 계정")]
         files[("REBAL_HOME 볼륨<br/>config · 가상 데이터<br/>산출 파일 · outbox")]
     end
@@ -94,7 +94,7 @@ docker compose run --rm api python -m rebal.auth seed-demo
 |---|---|
 | `db` | PostgreSQL 17. 시연은 `rebal_demo` 데이터베이스 (개발용 `rebal` 과 같은 컨테이너, 다른 DB) |
 | `api` | 시작 때 DB 구조를 최신으로(`alembic upgrade head`), 가상 데이터 준비(`python -m rebal.db bootstrap-home`), 서버. 호스트에 포트를 열지 않음 |
-| `worker` | 작업 처리 + 평일 07:30 브리핑 예약 |
+| `worker` | 작업 처리 + 매일 07:30·18:30 시장 전체 공시 수집 예약 |
 | `web` | nginx: React 화면(`/app/`, 보안 헤더·gzip) + `/api` 를 api 로 전달. `127.0.0.1:8080` 만 열림 |
 
 - `.env` 에서는 `DART_API_KEY`, `ANTHROPIC_API_KEY`, `REBAL_LLM_MODEL`, `REBAL_LLM_DISABLED` 만 컨테이너로 넘어갑니다.
@@ -139,6 +139,7 @@ uv run python -m rebal.web                  # http://127.0.0.1:8765/app/ 이 열
   ```bash
   uv run python -m rebal.cli run all                           # 리밸런싱 FUND-A·B·C ("스크립트" 계정으로 기록)
   uv run python -m rebal.cli brief --date 2026-12-07 --lookback 3   # 공시 브리핑 (DART_API_KEY 필요)
+  uv run python -m rebal.cli ingest --days 7                         # 시장 전체 공시 7일치를 DB 에 저장 (DART_API_KEY 필요)
   uv run python -m rebal.cli --email junbi@demo.local run FUND-B    # 그 사람으로 실행 (비밀번호를 물음)
   ```
 

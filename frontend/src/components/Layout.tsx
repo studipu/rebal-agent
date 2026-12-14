@@ -49,7 +49,7 @@ export function Layout() {
                 {n > 0 && <span className={s.count} aria-label={`내가 결재할 문서 ${n}건`}>{n}</span>}
               </NavLink>
             </li>
-            <li><NavLink to="/disclosure">펀드별 공시 검토</NavLink></li>
+            <li><NavLink to="/disclosures">펀드 공시</NavLink></li>
             <li><NavLink to="/rebalancing">리밸런싱 주문</NavLink></li>
             <li><NavLink to="/audit">실행 기록</NavLink></li>
             {showTokens && <li><NavLink to="/tokens">{canIssue ? "내 에이전트 토큰" : "에이전트 토큰"}</NavLink></li>}

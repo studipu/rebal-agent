@@ -100,13 +100,6 @@ def drain(clock: FakeClock | None = None, worker_id: str = "worker-test", max_jo
     return done
 
 
-def schedule_tick(now: datetime) -> dict | None:
-    """예약 확인을 한 번 (rebal.jobs.schedule.tick). 새로 만들었으면 {run_id, job_id, ...}, 아니면 None."""
-    from rebal.jobs import schedule
-
-    return schedule.tick(now=now)
-
-
 # ---------------------------------------------------------------- 사람·프로그램 (HTTP 클라이언트)
 
 @pytest.fixture(autouse=True)

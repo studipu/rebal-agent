@@ -81,44 +81,29 @@ test("README 시연 녹화", async ({ page, baseURL }) => {
   await page.getByRole("heading", { level: 2, name: "주문 내역" }).scrollIntoViewIfNeeded();
   await pause(page, 1800);
 
-  // 3. 공시 브리핑: 만들기 → 공시별 검토 → 결재 요청
-  await page.getByRole("navigation", { name: "주 메뉴" }).getByRole("link", { name: "펀드별 공시 검토" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "펀드별 공시 검토" })).toBeVisible();
-  await caption(page, "④ 펀드 보유 종목의 공시를 모아 브리핑 초안을 만든다 (가짜 DART)");
-  await page.getByLabel("기준일").fill("2026-12-08");
-  await pause(page, 600);
-  await page.getByRole("button", { name: "공시 모아서 브리핑 만들기" }).click();
-  const preview = page.getByRole("region", { name: "만들어진 브리핑" });
-  await expect(preview).toBeVisible();
-  const item = preview.getByRole("region", { name: "공시별 내부 검토" }).getByRole("article").first();
-  await item.scrollIntoViewIfNeeded();
-  await caption(page, "⑤ 공시별로 내부 검토 표시");
-  await pause(page, 1200);
-  await item.getByRole("button", { name: "확인 완료", exact: true }).click();
-  await expect(item.getByRole("status")).toContainText("확인 완료");
-  await pause(page, 1200);
-  await preview.getByText("공식 배포용 결재 요청 (선택)", { exact: true }).click();
-  const ask = preview.getByRole("button", { name: "공식 배포 결재 요청", exact: true });
-  await ask.scrollIntoViewIfNeeded();
-  await caption(page, "⑥ 결재 요청");
-  await pause(page, 800);
-  await ask.click();
-  await expect(preview.getByText("결재 대기로 올라갔습니다.")).toBeVisible();
-  await pause(page, 1400);
+  // 3. 펀드 공시: 보유 종목을 고르면 저장된 공시가 최신순으로
+  await page.getByRole("navigation", { name: "주 메뉴" }).getByRole("link", { name: "펀드 공시" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "펀드 공시" })).toBeVisible();
+  await caption(page, "④ 매일 저장해 둔 공시를 펀드 보유 종목별로, 최신순으로 (가짜 DART)");
+  await pause(page, 1800);
+  await page.getByRole("tablist", { name: "보유 종목" }).getByRole("tab", { name: /가상바이오/ }).click();
+  await expect(page.getByRole("list", { name: "가상바이오 공시, 최신순" })).toBeVisible();
+  await caption(page, "⑤ 제목을 누르면 DART 원문이 새 창으로");
+  await pause(page, 1800);
 
   // 4. 다른 승인자: 주문 승인 → 도장
   await page.getByRole("button", { name: "로그아웃" }).click();
   await expect(page.getByRole("heading", { name: "결재 데스크 로그인" })).toBeVisible();
   await signIn(page, "approver1", base);
-  await caption(page, "⑦ 다른 승인자의 결재함");
+  await caption(page, "⑥ 다른 승인자의 결재함");
   await pause(page, 1600);
   await page.goto(runPath);
   const panel = page.getByRole("complementary", { name: "결재" });
   await expect(panel.getByRole("button", { name: "승인" })).toBeVisible();
-  await caption(page, "⑧ 승인자가 원문을 확인하고 승인");
+  await caption(page, "⑦ 승인자가 원문을 확인하고 승인");
   await pause(page, 1500);
   await panel.getByRole("button", { name: "승인" }).click();
   await expect(panel.getByRole("img", { name: /승인$/ })).toBeVisible();
-  await caption(page, "⑨ 승인 도장 — 이제 보관함으로 내보낼 수 있다 (실제 발송은 사람이)");
+  await caption(page, "⑧ 승인 도장 — 이제 보관함으로 내보낼 수 있다 (실제 발송은 사람이)");
   await pause(page, 2600);
 });

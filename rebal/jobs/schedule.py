@@ -1,89 +1,103 @@
-"""예약 실행: 평일 아침 07:30(한국 시각) 공시 브리핑 (예전 launchd 예시를 워커 안으로 옮김).
+"""예약 실행: 매일 07:30·18:30(한국 시각) 시장 전체 공시를 받아 DB 에 저장한다 (공시 저장 1단계).
 
-워커가 돌 때마다 tick() 을 부른다. 지금이 평일 07:30 이후(정오 전)이고 오늘 것을 아직 안 만들었으면
-"예약 실행(scheduler)" 서비스 계정으로 공시 브리핑을 요청한다.
-- 하루 한 번: 내부 키를 "sys:morning-brief:<날짜>" 로 둔다 → 워커가 여럿이거나 여러 번 불러도 하나만 생긴다.
-  API 로 들어온 키는 "obo:…" 로 저장되므로, 누가 같은 글자의 키를 보내도 예약 브리핑을 막지 못한다.
-- 요청이 실패하면 오류 기록(log)은 하루 한 번만 남긴다 (워커가 1초마다 같은 오류를 쌓지 않게).
-  - 일시 오류(DB 잠김, 네트워크 등): 정오까지 RETRY_EVERY(5분) 간격으로 다시 시도한다.
-  - 다시 해도 같은 결과인 오류(키 충돌·입력 오류·권한 거절): 그날은 더 시도하지 않는다.
-- 정오까지만: 워커를 늦게 켠 날도 오전 중이면 만들고, 오후에 켰을 때 뒤늦은 '아침' 브리핑은 만들지 않는다.
-- 공휴일은 아직 따지지 않는다 (후속 과제).
+예전에는 평일 07:30 에 공시 브리핑 run 을 만들었다. 이제는 공시를 매일 쌓아 두고 화면에서 종목별로 본다.
+
+워커가 켜질 때 함께 시작하고, 1초마다 tick() 으로 확인한다.
+- 시각표(SLOTS)마다 하루 한 번. 지금 시각보다 앞선 가장 늦은 시각표가 "지금 차례"다 (워커를 늦게 켜도 그 차례를 한다).
+- 수집 범위: 오늘 포함 WINDOW_DAYS 일. 겹쳐 받아도 같은 공시는 한 줄만 저장되므로, 늦게 올라온 공시·주말을 놓치지 않는다.
+- 같은 차례를 이미 성공했으면(이 프로세스든 다른 워커든, DB 기록 기준) 다시 하지 않는다.
+- 실패하면 RETRY_EVERY(30분) 뒤 다시 시도한다. 오류 기록(log)은 차례마다 한 번만.
+- 수집은 몇 분 걸릴 수 있어 워커와 다른 스레드(start_thread)에서 돈다 → 그동안에도 주문 같은 작업은 바로 처리된다.
+- "예약 실행(scheduler)" 서비스 계정으로 실행 기록을 남긴다.
 """
 
 from __future__ import annotations
 
 import logging
+import threading
 from datetime import date, datetime, time, timedelta
 
 from . import queue
 
 log = logging.getLogger("rebal.jobs")
 
-BRIEF_AT = time(7, 30)
-BRIEF_UNTIL = time(12, 0)
-LOOKBACK_DAYS = 1
-RETRY_EVERY = timedelta(minutes=5)  # 일시 오류 뒤 다시 시도 간격
+SLOTS = (time(7, 30), time(18, 30))
+WINDOW_DAYS = 3
+RETRY_EVERY = timedelta(minutes=30)
 
 
 def new_state() -> dict:
-    """예약 상태 (프로세스 안 메모리). logged_day: 오류를 기록한 날, stopped_day: 그날 중단, retry_after: 다음 시도 시각."""
-    return {"logged_day": None, "stopped_day": None, "retry_after": None}
+    """예약 상태 (프로세스 안 메모리). done: 끝낸 차례, logged: 오류를 기록한 차례, retry_after: 다음 시도 시각."""
+    return {"done": set(), "logged": set(), "retry_after": None}
 
 
 _state = new_state()
 
 
-def _permanent(e: Exception) -> bool:
-    """다시 해도 같은 결과인 오류인가 (그날은 중단). 그 밖의 오류는 일시 오류로 보고 다시 시도한다."""
-    from ..auth.policy import PermissionDenied
-
-    return isinstance(e, ValueError | PermissionDenied)  # IdempotencyMismatch 는 ValueError 의 하위 종류
+def _kst(now: datetime) -> datetime:
+    return now.astimezone(queue.KST) if now.tzinfo else now
 
 
-def brief_key(day: date) -> str:
-    return f"sys:morning-brief:{day.isoformat()}"
+def slot_of(now: datetime) -> tuple[date, time] | None:
+    """지금 차례 (날짜, 시각표). 오늘 첫 시각표 전이면 None."""
+    k = _kst(now)
+    past = [t for t in SLOTS if t <= k.time()]
+    return (k.date(), past[-1]) if past else None
 
 
 def due(now: datetime) -> bool:
-    """지금 아침 브리핑을 만들 시각인가 (평일 07:30 ~ 12:00, 한국 시각)."""
-    k = now.astimezone(queue.KST) if now.tzinfo else now
-    return k.weekday() < 5 and BRIEF_AT <= k.time() < BRIEF_UNTIL
+    return slot_of(now) is not None
 
 
 def tick(now: datetime | None = None) -> dict | None:
-    """예약 확인 한 번. 새로 만들었으면 {run_id, job_id, status, events_url}, 아니면 None.
-
-    요청이 오류로 실패하면 None. 오류 기록은 하루 한 번만. 일시 오류는 RETRY_EVERY 뒤(정오까지) 다시 시도하고,
-    다시 해도 같은 결과인 오류(_permanent)면 그날은 더 시도하지 않는다.
-    """
+    """예약 확인 한 번. 이번 확인에서 수집했으면 그 결과 dict, 아니면 None."""
     from ..auth import accounts
-    from .service import request_run
+    from ..auth.principal import acting_as
+    from ..disclosure import store
 
     now = now or queue.now()
-    if not due(now):
+    slot = slot_of(now)
+    if slot is None:
         return None
-    day = now.astimezone(queue.KST).date() if now.tzinfo else now.date()
     st = _state
-    if st["stopped_day"] == day:
+    if slot in st["done"]:
         return None
     if st["retry_after"] is not None and now < st["retry_after"]:
         return None
-    try:
-        p = accounts.system_principal("scheduler")
-        body, created = request_run(p, "disclosure", {"asof": day.isoformat(), "lookback_days": LOOKBACK_DAYS},
-                                    at=now, actor="scheduler", system_key=brief_key(day))
-    except Exception as e:
-        permanent = _permanent(e)
-        if permanent:
-            st["stopped_day"] = day
-        else:
-            st["retry_after"] = now + RETRY_EVERY
-        if st["logged_day"] != day:
-            st["logged_day"] = day
-            log.exception("예약 브리핑 요청 실패 (%s). %s", day.isoformat(),
-                          "다시 해도 같은 오류라 오늘은 중단합니다" if permanent
-                          else f"정오까지 {int(RETRY_EVERY.total_seconds() // 60)}분마다 다시 시도합니다 (기록은 오늘 한 번만)")
+    day, at = slot
+    if store.succeeded_since(datetime.combine(day, at)):  # 다른 워커가 이미 했거나, 재시작 전에 했음
+        st["done"].add(slot)
         return None
-    st["retry_after"] = None
-    return body if created else None
+    try:
+        with acting_as(accounts.system_principal("scheduler")):
+            r = store.ingest(*store.window(day, WINDOW_DAYS), actor="scheduler")
+    except Exception as e:  # noqa: BLE001 — 예약이 워커를 멈추게 하지 않는다
+        r = {"status": "failed", "error": f"{type(e).__name__}: {e}"}
+    if r["status"] in ("ok", "partial"):
+        st["done"].add(slot)
+        st["retry_after"] = None
+        return r
+    st["retry_after"] = now + RETRY_EVERY
+    if slot not in st["logged"]:
+        st["logged"].add(slot)
+        log.error("예약 공시 수집 실패 (%s %s): %s. %d분 뒤 다시 시도합니다 (기록은 이번 차례에 한 번만)",
+                  day.isoformat(), at.strftime("%H:%M"), r.get("error"), int(RETRY_EVERY.total_seconds() // 60))
+    return None
+
+
+def loop(stop: threading.Event, poll: float = 1.0) -> None:
+    """stop 이 켜질 때까지 예약을 확인한다. 오류가 나도 계속 돈다."""
+    while not stop.is_set():
+        try:
+            made = tick()
+            if made:
+                log.info("예약 공시 수집: %s~%s 새 공시 %s건 (%s)", made["bgn"], made["end"], made["n_new"], made["status"])
+        except Exception:
+            log.exception("예약 확인 중 오류 (계속 돕니다)")
+        stop.wait(poll)
+
+
+def start_thread(stop: threading.Event, poll: float = 1.0) -> threading.Thread:
+    t = threading.Thread(target=loop, args=(stop, poll), name="rebal-schedule", daemon=True)
+    t.start()
+    return t

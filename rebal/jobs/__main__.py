@@ -12,7 +12,7 @@ def main(argv=None) -> int:
     w = sub.add_parser("worker", help="큐의 작업을 실행한다")
     w.add_argument("--once", action="store_true", help="작업 하나만 처리하고 끝낸다 (없으면 바로 끝)")
     w.add_argument("--poll", type=float, default=1.0, help="할 일이 없을 때 쉬는 초 (기본 1.0)")
-    w.add_argument("--no-schedule", action="store_true", help="평일 07:30 브리핑 예약을 끈다")
+    w.add_argument("--no-schedule", action="store_true", help="매일 07:30·18:30 공시 수집 예약을 끈다")
     st = sub.add_parser("stats", help="복구 지표를 출력한다 (조회만, DB 를 바꾸지 않음)")
     st.add_argument("--since", help="YYYY-MM-DD (기본: until 의 29일 전)")
     st.add_argument("--until", help="YYYY-MM-DD (기본: 오늘)")

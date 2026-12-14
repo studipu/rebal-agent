@@ -99,6 +99,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/disclosures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stock Disclosures
+         * @description 한 종목의 저장된 공시, 최신순.
+         */
+        get: operations["listStockDisclosures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/disclosures/companies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Companies
+         * @description 종목코드별 회사·시장·업종. 저장된 공시에 한 번이라도 나온 회사만 들어 있다.
+         */
+        get: operations["getDisclosureCompanies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/disclosures/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ingest Status
+         * @description 마지막 수집과 마지막 성공 수집, 저장된 공시 수·기간.
+         */
+        get: operations["getDisclosureIngestStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/funds": {
         parameters: {
             query?: never;
@@ -577,6 +637,21 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** CompanyInfo */
+        CompanyInfo: {
+            /** Corp Code */
+            corp_code: string;
+            /** Corp Name */
+            corp_name: string;
+            /** Induty Code */
+            induty_code?: string | null;
+            /** Market */
+            market?: string | null;
+            /** Sector Code */
+            sector_code?: string | null;
+            /** Sector Name */
+            sector_name?: string | null;
+        };
         /**
          * ComplianceOut
          * @description 한도 점검 (C1 단일종목 비중, C2 회전율, C3 매매금지). blocked_by: 막은 규칙들.
@@ -827,6 +902,46 @@ export interface components {
             medium?: number | null;
         } & {
             [key: string]: unknown;
+        };
+        /**
+         * IngestRecord
+         * @description 공시 수집 한 번.
+         */
+        IngestRecord: {
+            /** Actor */
+            actor: string;
+            /** Bgn */
+            bgn: string;
+            /** End */
+            end: string;
+            /** Error */
+            error?: string | null;
+            /** Finished At */
+            finished_at?: string | null;
+            /** N Listed */
+            n_listed: number;
+            /** N New */
+            n_new: number;
+            /** N Sector Pending */
+            n_sector_pending: number;
+            /** Started At */
+            started_at?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "ok" | "partial" | "failed";
+        };
+        /** IngestStatus */
+        IngestStatus: {
+            last?: components["schemas"]["IngestRecord"] | null;
+            last_success?: components["schemas"]["IngestRecord"] | null;
+            /** N Stored */
+            n_stored: number;
+            /** Stored From */
+            stored_from?: string | null;
+            /** Stored To */
+            stored_to?: string | null;
         };
         /**
          * JobOut
@@ -1320,6 +1435,47 @@ export interface components {
             /** Step */
             step: string;
         };
+        /** StockDisclosures */
+        StockDisclosures: {
+            /** Items */
+            items: components["schemas"]["StoredDisclosure"][];
+            /** Next Before */
+            next_before?: string | null;
+            /** Stock Code */
+            stock_code: string;
+        };
+        /** StoredDisclosure */
+        StoredDisclosure: {
+            /** Category */
+            category: string;
+            /** Category Name */
+            category_name: string;
+            /** Classified By */
+            classified_by: string;
+            /** Corp Name */
+            corp_name: string;
+            /** Corrected */
+            corrected: boolean;
+            /** Flr Nm */
+            flr_nm?: string | null;
+            /**
+             * Importance
+             * @enum {string}
+             */
+            importance: "high" | "medium" | "low";
+            /** Rcept Dt */
+            rcept_dt: string;
+            /** Rcept No */
+            rcept_no: string;
+            /** Report Nm */
+            report_nm: string;
+            /** Rm */
+            rm?: string | null;
+            /** Title */
+            title: string;
+            /** Url */
+            url: string;
+        };
         /** TokenCreated */
         TokenCreated: {
             /** Created At */
@@ -1732,6 +1888,226 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DisclosureFund"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    listStockDisclosures: {
+        parameters: {
+            query: {
+                stock_code: string;
+                limit?: number;
+                /** @description 앞 쪽의 마지막 접수번호 (next_before) */
+                before?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockDisclosures"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    getDisclosureCompanies: {
+        parameters: {
+            query: {
+                /** @description 종목코드를 쉼표로 (최대 100개) */
+                codes: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: components["schemas"]["CompanyInfo"];
+                    };
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    getDisclosureIngestStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestStatus"];
                 };
             };
             /** @description Unauthorized */

@@ -12,9 +12,9 @@ test("E04 열람자에게는 실행 버튼이 잠겨 있고 이유가 보이며,
   for (const b of await buttons.all()) await expect(b).toBeDisabled();
   await expect(page.getByText(/역할은 .*권한이 없습니다/).first()).toBeVisible();
 
-  await nav.getByRole("link", { name: "펀드별 공시 검토" }).click();
-  await expect(page.getByRole("button", { name: "공시 모아서 브리핑 만들기" })).toBeDisabled();
-  await expect(page.getByText(/역할은 .*권한이 없습니다/).first()).toBeVisible();
+  // 펀드 공시는 조회 화면이라 열람자도 본다
+  await nav.getByRole("link", { name: "펀드 공시" }).click();
+  await expect(page.getByRole("list", { name: "가상전자 공시, 최신순" })).toBeVisible();
 
   // 주소를 직접 쳐도 토큰 화면은 볼 수 없음
   await page.goto("/app/tokens");

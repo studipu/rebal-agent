@@ -1,8 +1,9 @@
-# 테스트 계획 — F3 이후 (API·워커, MCP, 화면, Docker, E2E, 15-2 복구)
+# 테스트 계획 — F3 이후 (API·워커, MCP, 화면, Docker, E2E, 15-2 복구, 공시 저장)
 
 작성: QA 원태 · 시작 브랜치 `f3-api-jobs` · 관련 설계 `docs/fullstack_design.md` 5·6장 (F3), 15장 (15-2)
 
-1~8장은 F3, 9장 F4, 10장 F5, 11장 F6, 12장 F7, 13장 15-2 실패 안내·다시 실행·복구 지표.
+1~8장은 F3, 9장 F4, 10장 F5, 11장 F6, 12장 F7, 13장 15-2 실패 안내·다시 실행·복구 지표, 14장 공시 저장 1단계.
+(3-5 "아침 브리핑 예약" 시나리오 S40~S45 는 14장에서 예약이 공시 수집으로 바뀌며 지웠다.)
 
 이 문서는 "무엇이 잘못될 수 있는가"에서 출발해, 각 위험을 어떤 시험으로 잡는지 적는다.
 개발자가 자기 함수를 시험하는 **단위 테스트**와 달리, 여기서 말하는 **시나리오 테스트**는
@@ -110,7 +111,7 @@ F4 진행 중 다시 돌린 결과 (F4 시나리오 포함): SQLite 49 통과·1
 | S31 | 거절 | 다른 사람이 같은 키를 보내면 그 사람의 새 run 이 생긴다 (남의 run 이 보이지 않음, 4-eyes 도 각자 기준) | ✅ |
 | S32 | 거절 | 같은 사람이 같은 키로 다른 펀드를 보내면 422 | ✅ |
 
-### 3-5. 아침 브리핑 예약 — `test_scn_schedule.py`
+### 3-5. 아침 브리핑 예약 — `test_scn_schedule.py` (2026-12-15 삭제 → 14장)
 
 | ID | 종류 | 시나리오 | 결과 |
 |---|---|---|---|
@@ -631,3 +632,37 @@ QA 시나리오 문서를 따로 만들지 않고, 위험마다 시험 위치를
 | 참고 구분 (PR #14) | 611 passed, 2 skipped | 612 passed, 1 skipped | 73 | 10/10 |
 | pytest 속도 (PR #15) | 612 passed, 2 skipped (101→40초) | 613 passed, 1 skipped (115→70초) | — | — |
 | 복구 지표 (PR #16) | 614 passed, 2 skipped | 615 passed, 1 skipped | 75 | 10/10 |
+
+## 14. 공시 저장 1단계 (2026-12-15)
+
+매일 시장 전체 공시를 DB 에 저장하고, 펀드 보유 종목별로 최신순 조회한다. 예전 "펀드별 공시 검토" 화면과 평일 07:30 브리핑 예약은 이 단계에서 없앴다.
+
+### 14-1. 위험 → 시험 위치
+
+| 위험 | 시험 |
+|---|---|
+| 여러 쪽 중 일부만 받는다, 같은 공시가 두 줄이 된다 | `test_disclosure_store.py`: `test_ingest_saves_all_pages_classifies_and_is_idempotent`(3쪽, 두 번 수집 → 새 0건), `test_duplicate_rows_in_one_listing_are_saved_once` |
+| 쪽 한도를 넘겼는데 "완료"로 보인다 | `test_too_many_pages_is_partial` |
+| 정정·분류가 틀린다 | `test_ingest_saves_all_pages_classifies_and_is_idempotent` ([기재정정] 떼기·정정 표시, 규칙 밖 제목 → 기타) |
+| 최신순·다음 쪽이 틀린다 (접수일 ≠ 접수번호 날짜), 다른 종목이 섞인다 | `test_for_stock_is_newest_first_and_pages_with_before`, `test_paging_is_complete_when_receipt_date_differs_from_number`, API `test_api_lists_stock_disclosures_for_viewer` |
+| 업종 조회가 하루 한도를 다 쓴다, 한도 오류 뒤에도 계속 부른다, 이미 물은 회사를 또 묻는다 | `test_sectors_are_filled_listed_first_and_resume_later`, `test_daily_limit_stops_sector_fill_as_partial`, `test_company_without_info_is_marked_and_not_asked_again`, `test_temporary_company_error_is_asked_again_next_time` |
+| 수집 실패 기록에 DART 인증키가 남는다 | `test_failure_is_recorded_with_key_hidden` (수집 기록·실행 기록 모두) |
+| 예약이 한 차례에 여러 번 돌거나, 다른 워커가 끝낸 차례를 또 돈다, 시간대가 틀린다 | `test_slot_of`, `test_schedule_ingests_once_per_slot_as_scheduler`, `test_schedule_skips_slot_already_done_by_another_worker`, `test_schedule_uses_kst_even_if_clock_is_utc` |
+| 몇 분 걸리는 수집이 주문 같은 작업을 막는다 | `test_long_ingest_does_not_block_jobs` |
+| 실패 때 1초마다 다시 부르거나 로그가 쌓인다, 예외가 워커를 멈춘다 | `test_schedule_failure_retries_after_30_minutes_and_logs_once`, `test_schedule_exception_does_not_escape` |
+| 로그인 없이 보인다, 잘못된 입력을 받는다 | `test_api_requires_login`, `test_api_rejects_bad_input`, `test_api_companies_rejects_bad_codes` |
+| 화면: 순서·원문 링크·정정·업종 표시, 더 보기, 탭 키보드, 빈 상태·실패 안내 | Vitest `FundDisclosures.test.tsx` 4개 |
+| 실제 브라우저에서 종목 탭 → 공시 목록·DART 링크, 주소 유지, 예전 주소 이동 | E2E E06 (시드가 가짜 DART 로 공시를 저장), E04(열람자도 조회), E01 접근성 검사 |
+
+### 14-2. 남은 위험
+
+- 실제 DART 로 일주일치를 받는 것은 임시 DB 에서 한 번 확인했다 (DEVLOG). 자동 시험은 가짜 응답이다.
+- 수집 중에 새 공시가 올라오면 쪽이 밀려 한 건을 놓칠 수 있다. 다음 수집이 최근 3일을 다시 받으므로 그때 채워진다.
+- 업종 이름은 한국표준산업분류(10차) 중분류를 줄인 것이다. 코드가 기준이고, 표에 없는 코드는 "업종 코드 NN"으로 보인다.
+- 기존 공시 브리핑 → 내부 검토 → 결재 요청 흐름의 E2E(예전 E06)는 화면 입구가 없어져 지웠다. 서버 쪽 시험(`test_disclosure_review.py` 등)은 그대로 있다.
+
+### 14-3. 결과
+
+| 시점 | SQLite | PostgreSQL | Vitest | E2E |
+|---|---|---|---|---|
+| 공시 저장 1단계 | 626 passed, 2 skipped | 627 passed, 1 skipped | 75 | 10/10 |

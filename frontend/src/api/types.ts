@@ -42,3 +42,6 @@ export type AnalysisSummary = S["AnalysisSummary"];
 export type DisclosureFund = S["DisclosureFund"];
 export type DisclosureReviewItem = S["DisclosureReviewItem"];
 export type RecoveryStats = S["RecoveryStats"];
+export type IngestStatus = S["IngestStatus"];
+export type CompanyInfo = S["CompanyInfo"];
+export type StockDisclosures = S["StockDisclosures"];

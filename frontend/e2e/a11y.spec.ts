@@ -36,9 +36,10 @@ test("A01 화면별 접근성 점검 (serious·critical 없음)", async ({ page 
   await checkA11y(page, info, "결재함");
 
   const nav = page.getByRole("navigation", { name: "주 메뉴" });
-  await nav.getByRole("link", { name: "펀드별 공시 검토" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "펀드별 공시 검토" })).toBeVisible();
-  await checkA11y(page, info, "펀드별 공시 검토");
+  await nav.getByRole("link", { name: "펀드 공시" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "펀드 공시" })).toBeVisible();
+  await expect(page.getByRole("list", { name: "가상전자 공시, 최신순" })).toBeVisible();
+  await checkA11y(page, info, "펀드 공시");
 
   await nav.getByRole("link", { name: "리밸런싱 주문" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "리밸런싱 주문" })).toBeVisible();
