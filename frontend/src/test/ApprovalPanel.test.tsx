@@ -83,3 +83,17 @@ test("승인된 문서인데 내보내기 권한이 없으면 버튼 대신 이�
   expect(screen.queryByRole("button", { name: "보관함으로 내보내기" })).not.toBeInTheDocument();
   expect(screen.getByText("열람자 역할은 보관함으로 내보낼 권한이 없습니다.")).toBeInTheDocument();
 });
+
+test("공시 브리핑에 검토가 끝나지 않은 공시가 남아 있으면 결재 전에 알린다 (막지는 않음)", () => {
+  mockFetch({});
+  const item = (status: string) => ({ rcept_no: status, review: { status } });
+  const disclosure = { items: [item("unreviewed"), item("unreviewed"), item("follow_up"), item("reviewed")] } as unknown as RunDetail["disclosure"];
+  const { unmount } = renderApp(<ApprovalPanel run={{ ...base, kind: "disclosure", disclosure }} onChanged={() => {}} />, { user: users.approver });
+  expect(screen.getByText("검토가 끝나지 않은 공시가 있습니다")).toBeInTheDocument();
+  expect(screen.getByText(/미확인 2건, 추가 검토 필요 1건/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "승인" })).toBeEnabled();
+  unmount();
+  const done = { items: [item("reviewed")] } as unknown as RunDetail["disclosure"];
+  renderApp(<ApprovalPanel run={{ ...base, kind: "disclosure", disclosure: done }} onChanged={() => {}} />, { user: users.approver });
+  expect(screen.queryByText("검토가 끝나지 않은 공시가 있습니다")).not.toBeInTheDocument();
+});

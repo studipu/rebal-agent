@@ -526,3 +526,29 @@ def test_briefing_preview_then_submit(api, monkeypatch):
     problem(post(prep, f"/runs/{rid}/approval", {"decision": "approve"}), 403)
     assert post(appr, f"/runs/{rid}/approval", {"decision": "approve"}).status_code == 200
     problem(post(prep, f"/runs/{rid}/submit-review"), 409)
+
+
+def test_scheduled_briefing_submitter_cannot_approve(api, monkeypatch):
+    """예약 실행 초안은 작성자·승인자 누구나 결재 대기로 올릴 수 있다. 올린 사람은 그 결재를 할 수 없다 (4-eyes)."""
+    from test_disclosure import fixture_client
+
+    from rebal.auth import accounts
+    from rebal.core import paths
+    from rebal.disclosure import dart
+    from rebal.jobs.service import request_run
+
+    (paths.config_dir() / "watchlist.yaml").write_text(
+        "companies:\n  - stock_code: '111110'\n    name: 테스트전자\n", encoding="utf-8")
+    monkeypatch.setenv("DART_API_KEY", "test-only")
+    monkeypatch.setattr(dart, "DartClient", lambda *a, **kw: fixture_client())
+    body, _ = request_run(accounts.system_principal("scheduler"), "disclosure",
+                          {"asof": "2026-12-07", "defer_review": True})
+    rid = body["run_id"]
+    worker.run_once("sched-test")
+    appr, appr2 = api("appr@test.local"), api("appr2@test.local")
+    assert appr.get(f"{V1}/runs/{rid}").json()["status"] == "draft"
+    assert post(appr, f"/runs/{rid}/submit-review").status_code == 200
+    assert not appr.get(f"{V1}/runs/{rid}").json()["can_decide"]["allowed"]
+    problem(post(appr, f"/runs/{rid}/approval", {"decision": "approve"}), 409)
+    assert appr2.get(f"{V1}/runs/{rid}").json()["can_decide"]["allowed"]
+    assert post(appr2, f"/runs/{rid}/approval", {"decision": "approve"}).status_code == 200
