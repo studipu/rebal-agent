@@ -124,8 +124,9 @@ def test_template_fallback_is_shown_as_done_with_partial_fallback(api):
     assert d["status"] == "pending_review"
     assert d["draft_meta"]["source"] == "template_fallback"  # 시험에는 Claude API 가 없다
     rec = d["recovery"]
-    assert rec["state"] == "fallback" and rec["cause"] is None
-    assert "템플릿" in rec["message"] and "수치" in rec["impact"]
+    # 시험의 Claude API 는 꺼져 있다(설정) → 실패가 아니라 참고(info)로
+    assert rec["state"] == "info" and rec["cause"] is None and rec["title"] == "완료 · 정해진 문장으로 작성"
+    assert "꺼져 있어" in rec["message"] and "수치" in rec["impact"]
 
 
 def test_clean_run_has_no_recovery_note(api):
@@ -176,7 +177,7 @@ def test_disclosure_template_fallback_counts_items(api, monkeypatch):
     n_t = d["draft_meta"]["n_template"]
     assert d["status"] == "draft" and n_t > 0
     rec = d["recovery"]
-    assert rec["state"] == "fallback" and f"{n_t}건은" in rec["message"] and "원문 링크" in rec["impact"]
+    assert rec["state"] == "info" and f"{n_t}건은" in rec["message"] and "원문 링크" in rec["impact"]
 
 
 def test_missing_dart_key_is_a_setting_problem_not_business_rule(api, monkeypatch):
@@ -247,3 +248,37 @@ def test_setup_logging_silences_httpx_request_lines():
 def test_redact_headers_and_tokens(text):
     out = diagnosis.redact(text)
     assert "abcdefghij" not in out, out
+
+
+
+def test_real_llm_failure_is_fallback_not_info(api, monkeypatch):
+    """키가 있는데 호출이 실패해 템플릿을 쓴 경우는 '일부 대체 처리'로 (설정으로 끈 경우와 구분)."""
+    from rebal.core import llm
+
+    monkeypatch.setattr(llm, "generate", lambda *a, **k: llm.LLMResult(None, "api_error", "API 오류 529: overloaded", "m"))
+    prep = api("prep@test.local")
+    rid = make_run(prep)
+    drain()
+    rec = prep.get(f"{V1}/runs/{rid}").json()["recovery"]
+    assert rec["state"] == "fallback" and "Claude API 호출이 실패해" in rec["message"]
+    assert "overloaded" not in rec["message"]  # 외부 오류 원문은 쓰지 않는다
+
+
+def test_no_new_disclosures_says_so(api, monkeypatch):
+    from test_disclosure import fixture_client
+
+    from rebal.core import paths
+    from rebal.disclosure import dart
+
+    (paths.config_dir() / "watchlist.yaml").write_text(
+        "companies:\n  - stock_code: '111110'\n    name: 테스트전자\n", encoding="utf-8")
+    monkeypatch.setenv("DART_API_KEY", "test-only")
+    monkeypatch.setattr(dart, "DartClient", lambda *a, **kw: fixture_client())
+    prep = api("prep@test.local")
+    for _ in range(2):  # 두 번째 수집은 앞에서 본 공시뿐 → 새 공시 0건
+        rid = post(prep, "/runs", {"kind": "disclosure", "asof": "2026-12-07", "defer_review": False}).json()["run_id"]
+        drain()
+    d = prep.get(f"{V1}/runs/{rid}").json()
+    assert d["status"] == "done", d["status"]
+    rec = d["recovery"]
+    assert rec["state"] == "info" and rec["title"] == "완료 · 새 공시 없음" and "결재할 문서는 없습니다" in rec["impact"]

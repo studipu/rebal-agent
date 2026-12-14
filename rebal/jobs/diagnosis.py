@@ -150,12 +150,16 @@ def _label(step: str) -> str:
     return STEP_LABEL.get(step, step)
 
 
+def _attempts(draft_meta: dict) -> list[dict]:
+    out = list(draft_meta.get("attempts") or [])
+    for it in (draft_meta.get("items") or {}).values():
+        out += list((it or {}).get("attempts") or [])
+    return out
+
+
 def _llm_reason(draft_meta: dict) -> str:
     """템플릿으로 대체된 이유 (가장 마지막 시도 기준). 원문 오류 문장은 쓰지 않는다."""
-    attempts = list(draft_meta.get("attempts") or [])
-    for it in (draft_meta.get("items") or {}).values():
-        attempts += list((it or {}).get("attempts") or [])
-    for a in reversed(attempts):
+    for a in reversed(_attempts(draft_meta)):
         if a.get("result") == "rejected":
             return LLM_REASON["rejected"]
         if a.get("status") in LLM_REASON:
@@ -163,28 +167,56 @@ def _llm_reason(draft_meta: dict) -> str:
     return "문장 생성이 되지 않아"
 
 
-def _fallback(kind: str, draft_meta: dict | None, missing: list[str]) -> dict | None:
-    """끝났지만 일부가 대체·누락된 경우. 성공으로 숨기지도, 전체 실패로 보이지도 않게."""
-    notes = []
-    if missing:
-        notes.append(f"DART 연결에 실패한 종목이 있습니다: {', '.join(missing)}. 이 종목의 공시가 없다는 뜻이 아닙니다.")
+def _llm_off(draft_meta: dict) -> bool:
+    """문장 생성(Claude)을 설정에서 끄거나 키를 넣지 않아서 템플릿만 쓴 경우 (실패가 아니라 설정)."""
+    from ..core.llm import NOT_CONFIGURED
+
+    tries = _attempts(draft_meta)
+    return bool(tries) and all(a.get("status") == "no_credentials" and a.get("detail") == NOT_CONFIGURED
+                               for a in tries)
+
+
+def _note(state: str, title: str, message: str, impact: str, action: str) -> dict:
+    return {"state": state, "title": title, "cause": None, "cause_label": None, "message": message,
+            "impact": impact, "action": action, "step": None, "done_steps": [], "attempts": None,
+            "max_attempts": None, "next_retry_at": None, "rerunnable": False, "rerun_note": None}
+
+
+def _completed(kind: str, steps: list[dict], draft_meta: dict | None, missing: list[str]) -> dict | None:
+    """끝난 run 의 안내. 일부 대체·누락(fallback)은 성공으로 숨기지도, 전체 실패로 보이지도 않게.
+    설정에 따른 정상 결과(새 공시 0건, 문장 생성 꺼짐)는 덜 눈에 띄는 정보(info)로."""
+    miss = (f"DART 연결에 실패한 종목이 있습니다: {', '.join(missing)}. 이 종목의 공시가 없다는 뜻이 아닙니다."
+            if missing else None)
+    fetched = next((s for s in steps if s["step"] == "fetched"), None)
+    if kind == "disclosure" and fetched and isinstance(fetched.get("result"), dict) \
+            and fetched["result"].get("n_new") == 0 and fetched["status"] == "done":
+        msg = "새로 올라온 공시가 없어 브리핑을 만들지 않았습니다. 앞선 브리핑에서 이미 본 공시는 다시 넣지 않습니다."
+        if miss:
+            return _note("fallback", "완료 · 새 공시 없음 (일부 종목 확인 못 함)", f"{msg} {miss}",
+                         "결재할 문서는 없습니다. 연결에 실패한 종목은 이번 수집에서 확인하지 못했습니다.",
+                         "누락 종목은 DART 에서 직접 확인하세요.")
+        return _note("info", "완료 · 새 공시 없음", msg, "결재할 문서는 없습니다.", "할 일은 없습니다. 다음 수집을 기다리세요.")
+
+    notes = [miss] if miss else []
     src = (draft_meta or {}).get("source")
-    if kind == "disclosure" and draft_meta and draft_meta.get("n_template"):
+    templated = bool(draft_meta) and (bool(draft_meta.get("n_template")) or src == "template_fallback")
+    off = templated and _llm_off(draft_meta)
+    why = "문장 생성(Claude)이 꺼져 있어(키 없음 또는 설정)" if off else (_llm_reason(draft_meta) if templated else "")
+    if kind == "disclosure" and templated and draft_meta.get("n_llm") is not None:
         n_t, n_l = draft_meta.get("n_template") or 0, draft_meta.get("n_llm") or 0
-        notes.append(f"공시 {n_t + n_l}건 중 {n_t}건은 {_llm_reason(draft_meta)} 정해진 문장(템플릿)으로 작성했습니다.")
-    elif src == "template_fallback":
-        notes.append(f"{_llm_reason(draft_meta)} 메일 문장을 정해진 문장(템플릿)으로 작성했습니다.")
+        notes.append(f"공시 {n_t + n_l}건 중 {n_t}건은 {why} 정해진 문장(템플릿)으로 작성했습니다.")
+    elif templated:
+        notes.append(f"{why} 메일 문장을 정해진 문장(템플릿)으로 작성했습니다.")
     if not notes:
         return None
-    return {"state": "fallback", "title": "완료 · 일부는 대체 처리", "cause": None, "cause_label": None,
-            "message": " ".join(notes),
-            "impact": "수치와 원문 링크는 코드가 만든 그대로라 확인할 수 있습니다. 문장 표현만 단순합니다."
-                      if src in ("template_fallback", "mixed") or (draft_meta or {}).get("n_template") else
-                      "나머지 종목의 결과는 그대로 확인할 수 있습니다.",
-            "action": "내용을 확인하고 평소처럼 검토하세요. 누락 종목은 DART 에서 직접 확인하세요." if missing else
-                      "내용을 확인하고 평소처럼 검토하세요.",
-            "step": None, "done_steps": [], "attempts": None, "max_attempts": None, "next_retry_at": None,
-            "rerunnable": False, "rerun_note": None}
+    impact = ("수치와 원문 링크는 코드가 만든 그대로라 확인할 수 있습니다. 문장 표현만 단순합니다." if templated else
+              "나머지 종목의 결과는 그대로 확인할 수 있습니다.")
+    if off and not miss:
+        return _note("info", "완료 · 정해진 문장으로 작성", " ".join(notes), impact,
+                     "내용을 확인하고 평소처럼 검토하세요. 문장 생성을 쓰려면 관리자에게 Claude API 설정을 요청하세요.")
+    return _note("fallback", "완료 · 일부는 대체 처리", " ".join(notes), impact,
+                 "내용을 확인하고 평소처럼 검토하세요. 누락 종목은 DART 에서 직접 확인하세요." if miss else
+                 "내용을 확인하고 평소처럼 검토하세요.")
 
 
 def _cause_of(step: dict | None, job: dict | None, status: str) -> str:
@@ -233,6 +265,7 @@ def diagnose(kind: str, status: str, steps: list[dict], job: dict | None,
     """run 하나의 상태 안내. 문제가 없으면 None.
 
     state: retry_wait(다시 시도 대기) / failed / refused / fallback(완료 · 일부 대체)
+           / info(완료 · 참고: 새 공시 없음, 문장 생성 꺼짐)
     진행 중(queued·running, 다시 시도 대기 아님)은 진행 화면이 보여 주므로 None.
     """
     order = {s["step"]: i for i, s in enumerate(steps)}
@@ -240,7 +273,7 @@ def diagnose(kind: str, status: str, steps: list[dict], job: dict | None,
     problem = next((s for s in steps if s["status"] in ("failed", "refused")), None)
     retry_wait = status in ACTIVE and job and job.get("status") == "queued" and job.get("attempts") and job.get("error")
     if not (retry_wait or status in ("failed", "refused")):
-        return None if status in ACTIVE else _fallback(kind, draft_meta, missing or [])
+        return None if status in ACTIVE else _completed(kind, steps, draft_meta, missing or [])
 
     cause = _cause_of(problem, job, "refused" if status == "refused" else "failed")
     where = _label(problem["step"]) if problem else None
