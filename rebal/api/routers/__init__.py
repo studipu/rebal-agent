@@ -3,7 +3,7 @@
 from fastapi import APIRouter
 from fastapi.routing import APIRoute
 
-from . import auth, misc, runs, tokens
+from . import auth, disclosures, misc, runs, tokens
 
 # 함수 이름 → operationId. 생성되는 TypeScript 함수 이름이 되므로 동사+대상으로 읽기 좋게 (F5).
 OPERATION_IDS = {
@@ -12,6 +12,8 @@ OPERATION_IDS = {
     "artifact": "downloadArtifact", "decide": "decideRun", "export": "exportRun",
     "funds": "listFunds", "audit": "getAudit", "status": "getStatus",
     "list_tokens": "listTokens", "issue": "createToken", "revoke": "revokeToken",
+    "ingest_status": "getDisclosureIngestStatus", "companies": "getDisclosureCompanies",
+    "stock_disclosures": "listStockDisclosures",
 }
 
 
@@ -28,3 +30,4 @@ router.include_router(auth.router)
 router.include_router(runs.router)
 router.include_router(misc.router)
 router.include_router(tokens.router)
+router.include_router(disclosures.router)

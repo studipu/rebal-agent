@@ -102,13 +102,11 @@ def serve(worker_id: str | None = None, poll: float = 1.0, with_schedule: bool =
     worker_id = worker_id or default_worker_id()
     log.info("워커 시작: id=%s 예약=%s DB=%s 코드=%s", worker_id, "켜짐" if with_schedule else "꺼짐",
              db_kind(), paths.code_version())
+    if with_schedule and not once:  # 몇 분 걸리는 수집이 작업 처리를 막지 않게 따로 돈다
+        schedule.start_thread(stop, poll)
     n = 0
     while not stop.is_set():
         try:
-            if with_schedule:
-                made = schedule.tick()
-                if made:
-                    log.info("예약 브리핑 요청: %s", made["run_id"])
             r = run_once(worker_id)
         except Exception:
             log.exception("워커 반복 중 오류 (계속 돕니다)")

@@ -7,6 +7,7 @@
 F1: run·단계·승인·승인 이력·실행 기록·공시 확인 목록.
 F2: 사용자·로그인 세션·API 토큰, 결재·실행 기록에 "누가"(사용자 ID).
 F3: 작업 큐(jobs), 산출 파일 목록(artifacts), run 상태(runs.status), 단계 상태·시각·오류(run_steps).
+공시 저장 1단계: 회사(companies)·공시(disclosures)·수집 기록(disclosure_ingests).
 """
 
 from __future__ import annotations
@@ -187,6 +188,70 @@ class DisclosureSeen(Base):
 
     rcept_no: Mapped[str] = mapped_column(String(20), primary_key=True)
     run_id: Mapped[str | None] = mapped_column(String(64))  # 어느 브리핑에 올렸나 (반려되면 다시 수집)
+
+
+class Company(Base):
+    """DART 회사 (고유번호 기준). 공시 목록에 나온 회사를 넣고, 업종은 회사 개황(company.json)으로 채운다.
+
+    sector_code: 업종 코드(KSIC) 앞 두 자리 = 한국표준산업분류 중분류. 이름은 rebal.disclosure.sectors 가 붙인다.
+    info_fetched_at 이 비어 있으면 아직 업종을 받지 못한 회사 (다음 수집 때 다시 시도).
+    """
+
+    __tablename__ = "companies"
+
+    corp_code: Mapped[str] = mapped_column(String(8), primary_key=True)
+    corp_name: Mapped[str] = mapped_column(String(200))
+    stock_code: Mapped[str | None] = mapped_column(String(6), index=True)  # 상장사만
+    corp_cls: Mapped[str | None] = mapped_column(String(1))  # Y 유가증권 / K 코스닥 / N 코넥스 / E 기타
+    induty_code: Mapped[str | None] = mapped_column(String(10))
+    sector_code: Mapped[str | None] = mapped_column(String(2), index=True)
+    info_fetched_at: Mapped[datetime | None] = mapped_column(DateTime)
+    updated_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class Disclosure(Base):
+    """DART 공시 한 건 (접수번호 기준). 매일 시장 전체 공시를 받아 쌓는다. 같은 접수번호는 한 줄만.
+
+    분류(category·importance)는 config/disclosure_rules.yaml 규칙으로 코드가 정한다 (1단계는 LLM 을 쓰지 않음).
+    """
+
+    __tablename__ = "disclosures"
+    __table_args__ = (Index("ix_disclosures_stock_code_rcept_dt", "stock_code", "rcept_dt"),)
+
+    rcept_no: Mapped[str] = mapped_column(String(20), primary_key=True)
+    corp_code: Mapped[str] = mapped_column(ForeignKey("companies.corp_code"), index=True)
+    corp_name: Mapped[str] = mapped_column(String(200))  # 공시 당시 이름
+    stock_code: Mapped[str | None] = mapped_column(String(6))
+    corp_cls: Mapped[str | None] = mapped_column(String(1))
+    report_nm: Mapped[str] = mapped_column(String(500))  # DART 원래 제목 ([기재정정] 등 포함)
+    title: Mapped[str] = mapped_column(String(500))  # 접두어를 뗀 제목
+    corrected: Mapped[bool] = mapped_column(Boolean, default=False)
+    rcept_dt: Mapped[date] = mapped_column(Date, index=True)
+    flr_nm: Mapped[str | None] = mapped_column(String(200))  # 공시 제출인
+    rm: Mapped[str | None] = mapped_column(String(50))  # 비고 (유: 유가증권, 코: 코스닥, 정: 정정 등)
+    category: Mapped[str] = mapped_column(String(40), index=True)
+    importance: Mapped[str] = mapped_column(String(10))  # high / medium / low
+    classified_by: Mapped[str] = mapped_column(String(20))  # rule / unclassified
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class DisclosureIngest(Base):
+    """공시 수집 한 번의 기록 (예약 실행·CLI). 화면의 "마지막 업데이트"와 실패 확인에 쓴다."""
+
+    __tablename__ = "disclosure_ingests"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    actor: Mapped[str] = mapped_column(String(32))  # scheduler / human-cli / script
+    bgn_de: Mapped[date] = mapped_column(Date)
+    end_de: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(16))  # running / ok / partial / failed
+    n_listed: Mapped[int] = mapped_column(Integer, default=0)  # DART 가 준 공시 수
+    n_new: Mapped[int] = mapped_column(Integer, default=0)  # 새로 저장한 공시 수
+    n_sector_filled: Mapped[int] = mapped_column(Integer, default=0)  # 이번에 업종을 채운 회사 수
+    n_sector_pending: Mapped[int] = mapped_column(Integer, default=0)  # 아직 업종이 없는 회사 수
+    error: Mapped[str | None] = mapped_column(Text)
+    started_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime)
 
 
 class Job(Base):

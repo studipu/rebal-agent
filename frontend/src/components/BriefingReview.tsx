@@ -1,14 +1,10 @@
 import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
-import { api, post } from "../api/client";
+import { useQueryClient } from "@tanstack/react-query";
+import { post } from "../api/client";
 import type { RunDetail } from "../api/types";
 import { useAuth } from "../auth/context";
-import { Briefing } from "../lib/Briefing";
-import { DisclosureReview, ReviewGapNote } from "./DisclosureReview";
-import { Loading, PageError } from "./common";
+import { ReviewGapNote } from "./DisclosureReview";
 import ui from "./ui.module.css";
-import s from "../pages/RunDetail.module.css";
 
 export function SubmitBriefing({ run }: { run: RunDetail }) {
   const { user, can, canRun } = useAuth();
@@ -44,23 +40,5 @@ export function SubmitBriefing({ run }: { run: RunDetail }) {
       </>) : <p className={ui.muted}>브리핑을 요청한 작성자만 제출할 수 있습니다.</p>}
       {error && <p role="alert" className={ui.badText}>{error}</p>}
     </details>
-  );
-}
-
-export function BriefingReview({ runId }: { runId: string }) {
-  const q = useQuery({ queryKey: ["run", runId], queryFn: () => api<RunDetail>(`/runs/${encodeURIComponent(runId)}`) });
-  if (q.isPending) return <Loading />;
-  if (q.isError) return <PageError error={q.error} onRetry={() => void q.refetch()} />;
-  const d = q.data;
-  if (!d.disclosure) return null;
-  return (
-    <section className={ui.block} aria-labelledby="briefing-preview">
-      <h2 id="briefing-preview" className={ui.section}>만들어진 브리핑</h2>
-      <DisclosureReview run={d} />
-      {d.document?.kind === "briefing" && <details open><summary>브리핑 문서 보기</summary><article className={s.sheet}><Briefing text={d.document.text} /></article></details>}
-      <SubmitBriefing run={d} />
-      {d.status === "pending_review" && <p role="status">결재 대기로 올라갔습니다.</p>}
-      <Link to={`/runs/${encodeURIComponent(runId)}`}>브리핑 상세 보기</Link>
-    </section>
   );
 }

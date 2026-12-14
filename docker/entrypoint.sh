@@ -2,7 +2,7 @@
 # api·worker 컨테이너 시작 스크립트 (F6).
 #   api     : 시연 DB 확인 → DB 구조를 최신으로(alembic upgrade head) → 데이터 폴더 준비(bootstrap-home)
 #             → 웹 서버 (워커·예약 없이)
-#   worker  : 작업 워커 (평일 07:30 브리핑 예약은 여기서만). compose 가 api healthy 뒤에 시작시킨다
+#   worker  : 작업 워커 (매일 07:30·18:30 공시 수집 예약은 여기서만). compose 가 api healthy 뒤에 시작시킨다
 #   그 밖   : 시연 DB 확인 후 받은 명령 그대로 실행
 #             (시연 계정 만들기처럼 사람이 직접 하는 명령도 이 경로로 돈다 — README Docker 절)
 set -eu

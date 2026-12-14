@@ -7,6 +7,7 @@
 
 기능 2 공시 브리핑 (실제 DART, .env 에 DART_API_KEY 필요)
     uv run python -m rebal.cli brief [--date YYYY-MM-DD] [--lookback N]
+    uv run python -m rebal.cli ingest [--days 7] [--end YYYY-MM-DD]   # 시장 전체 공시를 DB 에 저장
 
 실행 주체
 - `--email <내 이메일>` 을 앞에 붙이면 (비밀번호는 실행 중에 물어봄) 그 사람으로 실행한다.
@@ -35,6 +36,31 @@ def _take_email(argv: list[str]) -> str | None:
     return email
 
 
+def _ingest(argv: list[str], actor: str) -> int:
+    import argparse
+    from datetime import date
+
+    from rebal.disclosure import service, store
+
+    ap = argparse.ArgumentParser(prog="python -m rebal.cli ingest")
+    ap.add_argument("--days", type=int, default=7, help="끝일 포함 며칠 (기본 7, 최대 90)")
+    ap.add_argument("--end", default=None, help="끝일 YYYY-MM-DD (기본: 오늘, 한국 시간)")
+    ap.add_argument("--sector-limit", type=int, default=store.SECTOR_LIMIT, help="이번에 업종을 채울 회사 수 상한")
+    a = ap.parse_args(argv)
+    if not 1 <= a.days <= 90:
+        print("오류: --days 는 1~90")
+        return 1
+    end = date.fromisoformat(a.end) if a.end else service.today_kst()
+    bgn, end = store.window(end, a.days)
+    print(f"[공시 수집] {bgn} ~ {end} 시장 전체 (업종 조회는 최대 {a.sector_limit}곳) ...", flush=True)
+    r = store.ingest(bgn, end, actor=actor, sector_limit=a.sector_limit)
+    print(f"  상태 {r['status']} · 받은 공시 {r['n_listed']}건 · 새로 저장 {r['n_new']}건 · "
+          f"업종 채움 {r['n_sector_filled']}곳 (남은 회사 {r['n_sector_pending']}곳)")
+    if r["error"]:
+        print(f"  참고: {r['error']}")
+    return 0 if r["status"] in ("ok", "partial") else 1
+
+
 def main(argv=None) -> int:
     from rebal.auth import accounts
     from rebal.auth.principal import set_process_principal
@@ -50,6 +76,8 @@ def main(argv=None) -> int:
     else:
         # 계정 없이: "스크립트" 서비스 계정으로 일한다 (초안까지, 결재 불가)
         accounts.use_process_account("script")
+    if argv and argv[0] == "ingest":
+        return _ingest(argv[1:], "human-cli" if email else "script")
     if argv and argv[0] == "brief":
         from rebal.disclosure.cli import main as brief_main
 

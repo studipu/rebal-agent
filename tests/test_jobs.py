@@ -12,7 +12,7 @@
 from __future__ import annotations
 
 import threading
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -232,26 +232,6 @@ def test_disclosure_with_no_new_items_ends_done(q, monkeypatch):
     assert repo.run_status(body["run_id"]) == "done"
 
 
-# ---------------- 예약 ----------------
-
-@pytest.mark.parametrize("when,expected", [
-    (datetime(2026, 12, 7, 7, 29), False), (datetime(2026, 12, 7, 7, 30), True),
-    (datetime(2026, 12, 11, 11, 59), True), (datetime(2026, 12, 11, 12, 0), False),  # 정오 이후엔 '아침' 브리핑 안 만듦
-    (datetime(2026, 12, 12, 8, 0), False), (datetime(2026, 12, 13, 8, 0), False),  # 토·일
-])
-def test_schedule_due(when, expected):
-    assert schedule.due(when.replace(tzinfo=queue.KST)) is expected
-
-
-def test_schedule_uses_kst_even_if_clock_is_utc(q):
-    utc = datetime(2026, 12, 6, 22, 30, tzinfo=UTC)
-    assert schedule.due(utc) is True  # UTC 12-06 22:30 = KST 12-07(월) 07:30
-    made = schedule.tick(utc)
-    assert made and made["run_id"].startswith("20261207_BRIEF_")
-    assert schedule.tick(utc + timedelta(minutes=5)) is None
-    assert repo.get_run(made["run_id"])["created_by"]["role"] == "scheduler"
-
-
 # ---------------- run 상태 규칙 ----------------
 
 @pytest.mark.parametrize("job,appr,exported,steps,expected", [
@@ -360,63 +340,13 @@ def test_heartbeat_thread_keeps_long_step_alive(q, monkeypatch):
     assert any(n.startswith("rebal-heartbeat-") for n in beats)
 
 
-def test_schedule_transient_error_retries_every_5_minutes_and_logs_once(q, monkeypatch, caplog):
-    """일시 오류(DB 잠김 등): 기록은 하루 한 번, 5분 뒤 다시 시도해 브리핑을 만든다 (1초마다 반복하지 않음)."""
-    import logging
+def test_system_key_is_separate_from_user_key(q):
+    """서버 안에서 쓰는 sys: 키와 API 로 들어온 키(obo:)는 겹치지 않는다. API 쪽에서는 system_key 를 쓸 수 없다."""
+    from rebal.auth import accounts
 
-    from sqlalchemy.exc import OperationalError
-
-    from rebal.jobs import service as jobs_service
-
-    real = jobs_service.request_run
-    calls = []
-
-    def flaky(*a, **kw):
-        calls.append(1)
-        if len(calls) <= 2:
-            raise OperationalError("UPDATE jobs", {}, Exception("database is locked"))
-        return real(*a, **kw)
-
-    monkeypatch.setattr(jobs_service, "request_run", flaky)
-    morning = datetime(2026, 12, 7, 7, 40, tzinfo=queue.KST)
-    with caplog.at_level(logging.ERROR, logger="rebal.jobs"):
-        for i in range(5):  # 같은 분 안에서 여러 번 불러도 시도는 한 번
-            assert schedule.tick(morning + timedelta(seconds=i)) is None
-        assert len(calls) == 1
-        assert schedule.tick(morning + timedelta(minutes=4, seconds=59)) is None and len(calls) == 1
-        assert schedule.tick(morning + timedelta(minutes=5)) is None and len(calls) == 2  # 5분 뒤 다시 (또 실패)
-        made = schedule.tick(morning + timedelta(minutes=10))  # 그다음 5분 뒤 성공
-    assert made and made["run_id"].startswith("20261207_BRIEF_") and len(calls) == 3
-    assert len([r for r in caplog.records if "예약 브리핑 요청 실패" in r.getMessage()]) == 1
-    assert schedule.tick(morning + timedelta(minutes=15)) is None  # 이미 만들었으면 다시 안 만듦
-
-
-def test_schedule_permanent_error_stops_for_the_day(q, monkeypatch, caplog):
-    """다시 해도 같은 결과인 오류(키 충돌 등): 그날은 중단, 기록 한 번. 다음 날은 다시 시도."""
-    import logging
-
-    from rebal.jobs import service as jobs_service
-
-    calls = []
-
-    def boom(*a, **kw):
-        calls.append(1)
-        raise jobs_service.IdempotencyMismatch("테스트용 실패")
-
-    monkeypatch.setattr(jobs_service, "request_run", boom)
-    morning = datetime(2026, 12, 7, 7, 40, tzinfo=queue.KST)
-    with caplog.at_level(logging.ERROR, logger="rebal.jobs"):
-        for minutes in (0, 5, 30, 120):
-            assert schedule.tick(morning + timedelta(minutes=minutes)) is None
-    assert len(calls) == 1
-    assert len([r for r in caplog.records if "예약 브리핑 요청 실패" in r.getMessage()]) == 1
-    monkeypatch.setattr(jobs_service, "request_run", lambda *a, **kw: ({"run_id": "x"}, True))
-    assert schedule.tick(morning + timedelta(days=1)) == {"run_id": "x"}  # 다음 날은 다시 시도
-
-
-def test_schedule_uses_system_key_not_user_key(q):
-    morning = datetime(2026, 12, 7, 7, 40, tzinfo=queue.KST)
-    made = schedule.tick(morning)
+    sched = accounts.system_principal("scheduler")
+    made, _ = request_run(sched, "disclosure", {"asof": "2026-12-07"}, at=T0, actor="scheduler",
+                          system_key="sys:morning-brief:2026-12-07")
     assert _job(made["run_id"])["idempotency_key"] == "sys:morning-brief:2026-12-07"
     body, _ = request_run(q["preparer"], "rebalancing", {"fund_id": "FUND-A"}, "morning-brief:2026-12-07", at=T0)
     assert _job(body["run_id"])["idempotency_key"] == "obo:0:morning-brief:2026-12-07"
@@ -425,7 +355,7 @@ def test_schedule_uses_system_key_not_user_key(q):
 
 
 def test_scheduled_briefing_has_no_unattributed_warning(q, monkeypatch):
-    """예약 실행이 만든 아침 브리핑에는 '누가 시켰는지 기록 없음' 경고를 띄우지 않는다 (사람이 시킨 일이 아님)."""
+    """예약 실행(scheduler) 계정이 만든 브리핑에는 '누가 시켰는지 기록 없음' 경고를 띄우지 않는다 (사람이 시킨 일이 아님)."""
     import yaml
     from test_disclosure import fixture_client
 
@@ -435,10 +365,12 @@ def test_scheduled_briefing_has_no_unattributed_warning(q, monkeypatch):
     (paths.config_dir() / "watchlist.yaml").write_text(yaml.safe_dump({"companies": [
         {"stock_code": "111110", "name": "테스트전자"}, {"stock_code": "222220", "name": "테스트바이오"}]},
         allow_unicode=True), encoding="utf-8")
+    from rebal.auth import accounts
+
     fc = fixture_client()
     monkeypatch.setattr(disclosure, "live_client", lambda: fc)
-    monkeypatch.setattr(schedule, "LOOKBACK_DAYS", 3)
-    made = schedule.tick(datetime(2026, 12, 7, 7, 40, tzinfo=queue.KST))
+    made, _ = request_run(accounts.system_principal("scheduler"), "disclosure",
+                          {"asof": "2026-12-07", "lookback_days": 3}, at=T0, actor="scheduler")
     while worker.run_once("w", now=T0):
         pass
     assert repo.run_status(made["run_id"]) == "draft"

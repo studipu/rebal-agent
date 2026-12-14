@@ -4,7 +4,7 @@
 - service.py  : 실행 요청 (권한·입력 확인 → run 자리 예약 → 큐에 넣기). API 와 예약이 부른다
 - pipeline.py : 작업 하나를 단계 순서대로 실행 (요청자의 이름으로)
 - worker.py   : 반복해서 가져가 실행 (run_once = 한 번 돌기)
-- schedule.py : 평일 07:30 공시 브리핑 예약 (tick)
+- schedule.py : 매일 07:30·18:30 시장 전체 공시 수집 예약 (tick)
 """
 
 from .schedule import tick

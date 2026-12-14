@@ -7,7 +7,7 @@ import { useAuth } from "./auth/context";
 import { Layout } from "./components/Layout";
 import { Loading, ToastProvider } from "./components/common";
 import { Audit } from "./pages/Audit";
-import { Disclosure } from "./pages/Disclosure";
+import { FundDisclosures } from "./pages/FundDisclosures";
 import { Inbox } from "./pages/Inbox";
 import { Login } from "./pages/Login";
 import { Rebalancing } from "./pages/Rebalancing";
@@ -49,7 +49,9 @@ export function App() {
           }
         >
           <Route path="/inbox" element={<Inbox />} />
-          <Route path="/disclosure" element={<Disclosure />} />
+          <Route path="/disclosures" element={<FundDisclosures />} />
+          {/* 예전 "펀드별 공시 검토" 주소 → 새 화면 */}
+          <Route path="/disclosure" element={<Navigate to="/disclosures" replace />} />
           <Route path="/rebalancing" element={<Rebalancing />} />
           <Route path="/runs/:runId" element={<RunDetail />} />
           <Route path="/audit" element={<Audit />} />

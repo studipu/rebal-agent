@@ -575,6 +575,68 @@
         "title": "ClassifyStats",
         "type": "object"
       },
+      "CompanyInfo": {
+        "properties": {
+          "corp_code": {
+            "title": "Corp Code",
+            "type": "string"
+          },
+          "corp_name": {
+            "title": "Corp Name",
+            "type": "string"
+          },
+          "induty_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Induty Code"
+          },
+          "market": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market"
+          },
+          "sector_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sector Code"
+          },
+          "sector_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sector Name"
+          }
+        },
+        "required": [
+          "corp_code",
+          "corp_name"
+        ],
+        "title": "CompanyInfo",
+        "type": "object"
+      },
       "ComplianceOut": {
         "additionalProperties": true,
         "description": "한도 점검 (C1 단일종목 비중, C2 회전율, C3 매매금지). blocked_by: 막은 규칙들.",
@@ -1358,6 +1420,144 @@
           }
         },
         "title": "ImportanceCounts",
+        "type": "object"
+      },
+      "IngestRecord": {
+        "description": "공시 수집 한 번.",
+        "properties": {
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "bgn": {
+            "title": "Bgn",
+            "type": "string"
+          },
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "n_listed": {
+            "title": "N Listed",
+            "type": "integer"
+          },
+          "n_new": {
+            "title": "N New",
+            "type": "integer"
+          },
+          "n_sector_pending": {
+            "title": "N Sector Pending",
+            "type": "integer"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "enum": [
+              "running",
+              "ok",
+              "partial",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "actor",
+          "bgn",
+          "end",
+          "n_listed",
+          "n_new",
+          "n_sector_pending"
+        ],
+        "title": "IngestRecord",
+        "type": "object"
+      },
+      "IngestStatus": {
+        "properties": {
+          "last": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IngestRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_success": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IngestRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "n_stored": {
+            "title": "N Stored",
+            "type": "integer"
+          },
+          "stored_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stored From"
+          },
+          "stored_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stored To"
+          }
+        },
+        "required": [
+          "n_stored"
+        ],
+        "title": "IngestStatus",
         "type": "object"
       },
       "JobOut": {
@@ -2943,6 +3143,128 @@
         "title": "StepOut",
         "type": "object"
       },
+      "StockDisclosures": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StoredDisclosure"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before"
+          },
+          "stock_code": {
+            "title": "Stock Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stock_code",
+          "items"
+        ],
+        "title": "StockDisclosures",
+        "type": "object"
+      },
+      "StoredDisclosure": {
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "category_name": {
+            "title": "Category Name",
+            "type": "string"
+          },
+          "classified_by": {
+            "title": "Classified By",
+            "type": "string"
+          },
+          "corp_name": {
+            "title": "Corp Name",
+            "type": "string"
+          },
+          "corrected": {
+            "title": "Corrected",
+            "type": "boolean"
+          },
+          "flr_nm": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flr Nm"
+          },
+          "importance": {
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "title": "Importance",
+            "type": "string"
+          },
+          "rcept_dt": {
+            "title": "Rcept Dt",
+            "type": "string"
+          },
+          "rcept_no": {
+            "title": "Rcept No",
+            "type": "string"
+          },
+          "report_nm": {
+            "title": "Report Nm",
+            "type": "string"
+          },
+          "rm": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rm"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rcept_no",
+          "rcept_dt",
+          "corp_name",
+          "title",
+          "report_nm",
+          "corrected",
+          "category",
+          "category_name",
+          "importance",
+          "classified_by",
+          "url"
+        ],
+        "title": "StoredDisclosure",
+        "type": "object"
+      },
       "TokenCreated": {
         "properties": {
           "created_at": {
@@ -3722,6 +4044,297 @@
         "summary": "Disclosure Funds",
         "tags": [
           "misc"
+        ]
+      }
+    },
+    "/api/v1/disclosures": {
+      "get": {
+        "description": "한 종목의 저장된 공시, 최신순.",
+        "operationId": "listStockDisclosures",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "stock_code",
+            "required": true,
+            "schema": {
+              "pattern": "^\\d{6}$",
+              "title": "Stock Code",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "앞 쪽의 마지막 접수번호 (next_before)",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^\\d{14}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "앞 쪽의 마지막 접수번호 (next_before)",
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockDisclosures"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Stock Disclosures",
+        "tags": [
+          "disclosures"
+        ]
+      }
+    },
+    "/api/v1/disclosures/companies": {
+      "get": {
+        "description": "종목코드별 회사·시장·업종. 저장된 공시에 한 번이라도 나온 회사만 들어 있다.",
+        "operationId": "getDisclosureCompanies",
+        "parameters": [
+          {
+            "description": "종목코드를 쉼표로 (최대 100개)",
+            "in": "query",
+            "name": "codes",
+            "required": true,
+            "schema": {
+              "description": "종목코드를 쉼표로 (최대 100개)",
+              "title": "Codes",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/CompanyInfo"
+                  },
+                  "title": "Response Getdisclosurecompanies",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Companies",
+        "tags": [
+          "disclosures"
+        ]
+      }
+    },
+    "/api/v1/disclosures/status": {
+      "get": {
+        "description": "마지막 수집과 마지막 성공 수집, 저장된 공시 수·기간.",
+        "operationId": "getDisclosureIngestStatus",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Ingest Status",
+        "tags": [
+          "disclosures"
         ]
       }
     },

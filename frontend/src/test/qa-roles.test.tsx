@@ -4,7 +4,6 @@
 import { screen } from "@testing-library/react";
 import type { User } from "../api/types";
 import { Layout } from "../components/Layout";
-import { Disclosure } from "../pages/Disclosure";
 import { Inbox } from "../pages/Inbox";
 import { Rebalancing } from "../pages/Rebalancing";
 import { json, mockFetch, renderApp, users } from "./utils";
@@ -28,8 +27,6 @@ function server() {
     "GET /api/v1/runs?status=pending_review&limit=100": () => json(200, empty),
     "GET /api/v1/runs?limit=50": () => json(200, empty),
     "GET /api/v1/runs?kind=rebalancing&limit=20": () => json(200, empty),
-    "GET /api/v1/runs?kind=disclosure&limit=20": () => json(200, empty),
-    "GET /api/v1/disclosure-funds": () => json(200, [{ fund_id: "TEST", name: "시험 펀드", asof: "2026-01-01", cash_krw: 100, nav_krw: 1000, is_demo: true, source: "시험", positions: [] }]),
     "GET /api/v1/status": () => json(200, { dart_key: true, llm: false, model: "-" }),
     "GET /api/v1/funds": () => json(200, funds),
   });
@@ -41,7 +38,7 @@ describe("사이드바 메뉴: 토큰 메뉴는 실행할 수 있는 사람(내 
     server();
     renderApp(<Layout />, { user });
     const nav = screen.getByRole("navigation", { name: "주 메뉴" });
-    for (const name of ["결재함", "펀드별 공시 검토", "리밸런싱 주문", "실행 기록"]) {
+    for (const name of ["결재함", "펀드 공시", "리밸런싱 주문", "실행 기록"]) {
       expect(nav).toHaveTextContent(name);
     }
     const want = expected[who];
@@ -70,17 +67,6 @@ describe("리밸런싱 '주문 만들기': 실행 권한이 없으면 잠기고 
   });
 });
 
-describe("공시 브리핑 버튼도 같은 규칙", () => {
-  test.each(people)("%s", async (who, user) => {
-    server();
-    renderApp(<Disclosure />, { user });
-    const btn = await screen.findByRole("button", { name: "공시 모아서 브리핑 만들기" });
-    if (who === "작성자" || who === "승인자") expect(btn).toBeEnabled();
-    else expect(btn).toHaveAccessibleDescription(`${user.role_label} 역할은 초안을 만들 권한이 없습니다.`);
-    if (!(who === "작성자" || who === "승인자")) expect(btn).toBeDisabled();
-  });
-});
-
 describe("빈 결재함의 '만들기' 바로가기: 실행 권한이 있을 때만", () => {
   test.each(people)("%s", async (who, user) => {
     server();
@@ -88,7 +74,7 @@ describe("빈 결재함의 '만들기' 바로가기: 실행 권한이 있을 때
     await screen.findByText("대기 중인 초안이 없습니다.");
     const links = screen.queryAllByRole("link", { name: /만들기/ }).map((a) => a.textContent);
     if (who === "작성자" || who === "승인자") {
-      expect(links).toEqual(["오늘 공시 브리핑 만들기", "리밸런싱 주문 만들기"]);
+      expect(links).toEqual(["리밸런싱 주문 만들기"]);
     } else {
       expect(links).toEqual([]);
       expect(screen.getByText(`${user.role_label} 역할은 초안을 만들 실행 권한이 없습니다 (열람 전용).`)).toBeInTheDocument();

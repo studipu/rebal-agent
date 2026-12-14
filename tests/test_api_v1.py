@@ -395,20 +395,6 @@ def test_idempotency_key_is_scoped_by_token_owner(api):
     assert r1.status_code == 201 and r2.json()["run_id"] == r1.json()["run_id"]
 
 
-def test_user_key_cannot_block_morning_brief(api):
-    """사용자가 morning-brief:<오늘> 키로 먼저 요청해도 예약 브리핑은 따로 생긴다."""
-    from datetime import datetime
-
-    from rebal.jobs import queue, schedule
-
-    prep = api("prep@test.local")
-    r = post(prep, "/runs", {"kind": "disclosure", "date": "2026-12-07"}, **{"Idempotency-Key": "morning-brief:2026-12-07"})
-    assert r.status_code == 201
-    made = schedule.tick(datetime(2026, 12, 7, 7, 40, tzinfo=queue.KST))
-    assert made and made["run_id"] != r.json()["run_id"]
-    assert repo.get_run(made["run_id"])["created_by"]["role"] == "scheduler"
-
-
 def test_scheduler_token_can_only_request_disclosure(api):
     from rebal.auth import accounts
     from rebal.web import app as webapp
