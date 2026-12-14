@@ -91,3 +91,34 @@ class TokenOut(BaseModel):
 
 class TokenCreated(TokenOut):
     token: str = Field(..., description="토큰 원문. 지금 한 번만 보인다 (서버에는 해시만 남음)")
+
+
+class AutoRetryStats(BaseModel):
+    runs: int = Field(..., description="워커가 자동으로 다시 시도한 run (시도 2번 이상)")
+    recovered: int = Field(..., description="그중 결국 문서까지 간 run")
+    exhausted: int = Field(..., description="그중 시도를 다 쓰고 실패로 끝난 run")
+
+
+class RerunStats(BaseModel):
+    count: int = Field(..., description="사람이 '다시 실행'으로 만든 run")
+    succeeded: int = Field(..., description="그중 문서까지 간 run")
+    recovered_chains: int = Field(..., description="복구 소요 시간을 잴 수 있었던 사슬 수")
+    recovery_minutes_median: float | None = Field(
+        None, description="원 run 실패 → 다시 실행으로 문서가 만들어질 때까지 (분, 중앙값)")
+    recovery_minutes_max: float | None = None
+
+
+class RecoveryStats(BaseModel):
+    """복구 지표 (설계 15-2). 기간 안에 만든 run 을 결과·원인별로 센 기준선. 숫자는 서버가 계산한다.
+
+    outcomes 키: ok / info / fallback / retry_wait / failed / refused / in_progress.
+    causes 키: diagnosis 의 원인 종류 (external_temporary 등)."""
+
+    since: str
+    until: str
+    n_runs: int
+    outcomes: dict[str, int]
+    causes: dict[str, int]
+    auto_retry: AutoRetryStats
+    reruns: RerunStats
+    not_measured: list[str]

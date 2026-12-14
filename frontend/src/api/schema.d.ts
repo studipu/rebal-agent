@@ -121,6 +121,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/recovery-stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Recovery Stats
+         * @description 복구 지표: 기간(run 을 만든 날짜, 기본 최근 30일) 안의 실행을 결과·원인별로 센다.
+         *     자동 재시도·다시 실행 횟수와 복구 소요 시간(분) 포함. 조회 권한이면 볼 수 있다.
+         */
+        get: operations["recoveryStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs": {
         parameters: {
             query?: never;
@@ -509,6 +530,24 @@ export interface components {
             user: string | null;
         } & {
             [key: string]: unknown;
+        };
+        /** AutoRetryStats */
+        AutoRetryStats: {
+            /**
+             * Exhausted
+             * @description 그중 시도를 다 쓰고 실패로 끝난 run
+             */
+            exhausted: number;
+            /**
+             * Recovered
+             * @description 그중 결국 문서까지 간 run
+             */
+            recovered: number;
+            /**
+             * Runs
+             * @description 워커가 자동으로 다시 시도한 run (시도 2번 이상)
+             */
+            runs: number;
         };
         /**
          * CanDecide
@@ -1017,6 +1056,58 @@ export interface components {
             step: string | null;
             /** Title */
             title: string;
+        };
+        /**
+         * RecoveryStats
+         * @description 복구 지표 (설계 15-2). 기간 안에 만든 run 을 결과·원인별로 센 기준선. 숫자는 서버가 계산한다.
+         *
+         *     outcomes 키: ok / info / fallback / retry_wait / failed / refused / in_progress.
+         *     causes 키: diagnosis 의 원인 종류 (external_temporary 등).
+         */
+        RecoveryStats: {
+            auto_retry: components["schemas"]["AutoRetryStats"];
+            /** Causes */
+            causes: {
+                [key: string]: number;
+            };
+            /** N Runs */
+            n_runs: number;
+            /** Not Measured */
+            not_measured: string[];
+            /** Outcomes */
+            outcomes: {
+                [key: string]: number;
+            };
+            reruns: components["schemas"]["RerunStats"];
+            /** Since */
+            since: string;
+            /** Until */
+            until: string;
+        };
+        /** RerunStats */
+        RerunStats: {
+            /**
+             * Count
+             * @description 사람이 '다시 실행'으로 만든 run
+             */
+            count: number;
+            /**
+             * Recovered Chains
+             * @description 복구 소요 시간을 잴 수 있었던 사슬 수
+             */
+            recovered_chains: number;
+            /** Recovery Minutes Max */
+            recovery_minutes_max?: number | null;
+            /**
+             * Recovery Minutes Median
+             * @description 원 run 실패 → 다시 실행으로 문서가 만들어질 때까지 (분, 중앙값)
+             */
+            recovery_minutes_median?: number | null;
+            /**
+             * Succeeded
+             * @description 그중 문서까지 간 run
+             */
+            succeeded: number;
         };
         /** ReviewState */
         ReviewState: {
@@ -1714,6 +1805,79 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FundsOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    recoveryStats: {
+        parameters: {
+            query?: {
+                since?: string | null;
+                until?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryStats"];
                 };
             };
             /** @description Unauthorized */

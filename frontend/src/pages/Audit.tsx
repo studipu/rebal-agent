@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { Audit as AuditOut } from "../api/types";
 import { AuditTable } from "../components/AuditTable";
+import { RecoveryStats } from "../components/RecoveryStats";
 import { Loading, PageError } from "../components/common";
 import ui from "../components/ui.module.css";
 
@@ -39,6 +40,7 @@ export function Audit() {
           <div className={ui.stack}>
             <AuditTable records={q.data.records} />
           </div>
+          <RecoveryStats />
         </>
       )}
     </>
