@@ -733,6 +733,7 @@ export interface components {
             next_offset?: number | null;
             /** Stock Code */
             stock_code?: string | null;
+            summary?: components["schemas"]["DisclosureSummaryOut"] | null;
         };
         /** DisclosureFund */
         DisclosureFund: {
@@ -790,6 +791,17 @@ export interface components {
             title: string;
             /** Url */
             url: string;
+        };
+        /** DisclosureSummaryOut */
+        DisclosureSummaryOut: {
+            /** Created At */
+            created_at: string;
+            /** Model */
+            model?: string | null;
+            /** N Dropped */
+            n_dropped: number;
+            /** Sentences */
+            sentences: components["schemas"]["SummarySentence"][];
         };
         /**
          * DocumentBlock
@@ -1007,6 +1019,10 @@ export interface components {
             n_new: number;
             /** N Sector Pending */
             n_sector_pending: number;
+            /** N Summaries Made */
+            n_summaries_made: number;
+            /** N Summaries Pending */
+            n_summaries_pending: number;
             /** Started At */
             started_at?: string | null;
             /**
@@ -1559,10 +1575,46 @@ export interface components {
             report_nm: string;
             /** Rm */
             rm?: string | null;
+            /**
+             * Summary Head
+             * @description 요약 첫 문장
+             */
+            summary_head?: string | null;
+            /**
+             * Summary Status
+             * @description 요약: ok / failed(근거를 확인하지 못함) / periodic(정기보고서라 안 함) / too_long / null(아직)
+             */
+            summary_status?: ("ok" | "failed" | "periodic" | "too_long") | null;
             /** Title */
             title: string;
             /** Url */
             url: string;
+        };
+        /**
+         * SummaryEvidence
+         * @description 요약 문장의 근거: 원문의 ref 자리(b3 또는 b5.r2.c1) 글자의 start~end 가 quote 다 (코드가 확인함).
+         */
+        SummaryEvidence: {
+            /** End */
+            end: number;
+            /**
+             * Labels
+             * @description 그 자리를 읽는 데 필요한 이름표 (표의 항목 이름·머리칸, 글의 바로 앞 제목)
+             */
+            labels: string[];
+            /** Quote */
+            quote: string;
+            /** Ref */
+            ref: string;
+            /** Start */
+            start: number;
+        };
+        /** SummarySentence */
+        SummarySentence: {
+            /** Evidence */
+            evidence: components["schemas"]["SummaryEvidence"][];
+            /** Text */
+            text: string;
         };
         /** TokenCreated */
         TokenCreated: {

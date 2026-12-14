@@ -8,10 +8,10 @@ const NO = "20261207000001";
 const disclosure = {
   rcept_no: NO, rcept_dt: "2026-12-07", corp_name: "가상전자", title: "유상증자결정", report_nm: "유상증자결정", corrected: false,
   flr_nm: "가상전자", rm: null, category: "rights_offering", category_name: "유상증자", importance: "high", classified_by: "rule",
-  url: `https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${NO}`, document_status: "ok",
+  url: `https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${NO}`, document_status: "ok", summary_status: null, summary_head: null,
 };
 const doc = { n_blocks: 3, n_chars: 1234, sha256: "a".repeat(64), fetched_at: "2026-12-08T07:31:00" };
-const page = (over: object) => ({ disclosure, stock_code: "111110", document: doc, blocks: [], next_offset: null, ...over });
+const page = (over: object) => ({ disclosure, stock_code: "111110", document: doc, summary: null, blocks: [], next_offset: null, ...over });
 const open = () => renderApp(<Routes><Route path="/disclosures/:rceptNo" element={<DisclosureDetail />} /></Routes>, { route: `/disclosures/${NO}?fund=TEST` });
 
 test("제목·문단·표(합친 칸)를 그리고, 원문에 든 태그는 글자로만 보인다", async () => {
@@ -22,7 +22,7 @@ test("제목·문단·표(합친 칸)를 그리고, 원문에 든 태그는 글�
   ] })) });
   const { container } = open();
   const region = await screen.findByRole("region", { name: "저장된 원문" });
-  expect(within(region).getByRole("heading", { name: "유상증자 결정" })).toHaveAttribute("id", "b0");
+  expect(within(region).getByRole("heading", { name: "유상증자 결정" })).toHaveAttribute("id", "ref-b0");
   expect(within(region).getByRole("columnheader", { name: "구분" })).toHaveAttribute("colspan", "2");
   expect(within(region).getByRole("row", { name: "신주 1,000,000" })).toBeInTheDocument();
   expect(within(region).getByText("<img src=x onerror=alert(1)>")).toBeInTheDocument();
@@ -55,4 +55,53 @@ test("없는 공시면 오류를 보여 준다", async () => {
   mockFetch({ [`GET /api/v1/disclosures/${NO}?offset=0`]: () => problem(404, "저장된 공시가 없습니다") });
   open();
   expect(await screen.findByText(/저장된 공시가 없습니다/)).toBeInTheDocument();
+});
+
+describe("요약과 근거", () => {
+  const scroll = vi.fn();
+  beforeEach(() => { scroll.mockClear(); Element.prototype.scrollIntoView = scroll; });
+  const table = { id: "b1", type: "table", rows: [[{ t: "보통주식 (주)", cs: 1, rs: 1, h: false }, { t: "총 1,000,000", cs: 1, rs: 1, h: false }]] };
+  const summary = { n_dropped: 1, model: "claude-x", created_at: "2026-12-08T07:31:00", sentences: [
+    { text: "보통주식 1,000,000주를 발행합니다.", evidence: [{ ref: "b1.r0.c1", quote: "1,000,000", start: 2, end: 11, labels: ["보통주식 (주)"] }] },
+    { text: "목적은 시설자금입니다.", evidence: [{ ref: "b200", quote: "시설자금", start: 0, end: 4, labels: ["자금 목적"] }] },
+  ] };
+
+  test("근거를 누르면 원문의 그 칸으로 가서 인용 구절만 칠하고, 요약으로 돌아올 수 있다", async () => {
+    mockFetch({ [`GET /api/v1/disclosures/${NO}?offset=0`]: () => json(200, page({ summary, blocks: [{ id: "b0", type: "p", text: "1,000,000" }, table] })) });
+    const { container } = open();
+    const box = await screen.findByRole("region", { name: "요약" });
+    expect(box).toHaveTextContent("AI(claude-x)가 쓴 요약입니다");
+    expect(box).toHaveTextContent("근거를 확인하지 못한 문장 1개는 뺐습니다");
+    expect(container.querySelector("mark")).toBeNull();
+    const btn = within(box).getByRole("button", { name: /보통주식 \(주\).*1,000,000.*원문에서 보기/ });
+    fireEvent.click(btn);
+    const marks = container.querySelectorAll("mark");
+    expect(marks).toHaveLength(1);  // 같은 숫자가 다른 곳(b0)에 있어도 근거 자리만
+    expect(marks[0]).toHaveTextContent(/^1,000,000$/);
+    expect(marks[0]!.closest("td")).toHaveTextContent("총 1,000,000");
+    expect(marks[0]!.closest("td")).toHaveFocus();
+    expect(btn).toHaveAttribute("aria-pressed", "true");
+    expect(scroll).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "요약으로 돌아가기" }));
+    expect(container.querySelector("mark")).toBeNull();
+    expect(screen.getByRole("heading", { name: "요약" })).toHaveFocus();
+  });
+
+  test("근거가 아직 받지 않은 뒷부분에 있으면 이어 받아서 보여 준다", async () => {
+    mockFetch({
+      [`GET /api/v1/disclosures/${NO}?offset=0`]: () => json(200, page({ summary, blocks: [table], next_offset: 200 })),
+      [`GET /api/v1/disclosures/${NO}?offset=200`]: () => json(200, page({ summary, blocks: [{ id: "b200", type: "p", text: "시설자금 조달" }] })),
+    });
+    const { container } = open();
+    fireEvent.click(await screen.findByRole("button", { name: /시설자금/ }));
+    expect(await screen.findByText("시설자금", { selector: "mark" })).toBeInTheDocument();
+    expect(container.querySelector("#ref-b200")).toHaveFocus();
+  });
+
+  test.each([["periodic", "정기보고서"], ["too_long", "문서가 길어"], ["failed", "근거를 원문에서 확인할 수 있는 요약을 만들지 못했습니다"], [null, "아직 요약이 없습니다"]])(
+    "요약이 없으면 이유를 알린다: %s", async (st, text) => {
+      mockFetch({ [`GET /api/v1/disclosures/${NO}?offset=0`]: () => json(200, page({ disclosure: { ...disclosure, summary_status: st }, blocks: [table] })) });
+      open();
+      expect(await screen.findByRole("region", { name: "요약" })).toHaveTextContent(text);
+    });
 });

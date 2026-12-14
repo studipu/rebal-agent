@@ -269,6 +269,29 @@ class DisclosureDocument(Base):
     fetched_at: Mapped[datetime] = mapped_column(DateTime)
 
 
+class DisclosureSummary(Base):
+    """공시 요약 (3단계). Claude 가 쓰고 코드가 검사한 문장만 둔다 (rebal.disclosure.summary).
+
+    sentences: [{"text", "evidence": [{"ref", "quote", "start", "end"}]}]. ref 는 원문 조각의 자리(b3, b5.r2.c1).
+    자리는 원문과 해석 버전에 따라 달라지므로 무엇으로 만들었는지(doc_sha256, parser_version)를 함께 적는다.
+    """
+
+    __tablename__ = "disclosure_summaries"
+
+    rcept_no: Mapped[str] = mapped_column(ForeignKey("disclosures.rcept_no", ondelete="CASCADE"), primary_key=True)
+    status: Mapped[str] = mapped_column(String(16))  # ok / failed(통과한 문장 없음, 거절 등)
+    sentences: Mapped[list] = mapped_column(Json, default=list)
+    n_dropped: Mapped[int] = mapped_column(Integer, default=0)  # 검사에 걸려 뺀 문장 수
+    model: Mapped[str | None] = mapped_column(String(64))
+    prompt_version: Mapped[int] = mapped_column(Integer)
+    doc_sha256: Mapped[str] = mapped_column(String(64))
+    parser_version: Mapped[int] = mapped_column(Integer)
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
 class DisclosureIngest(Base):
     """공시 수집 한 번의 기록 (예약 실행·CLI). 화면의 "마지막 업데이트"와 실패 확인에 쓴다."""
 
@@ -285,6 +308,8 @@ class DisclosureIngest(Base):
     n_sector_pending: Mapped[int] = mapped_column(Integer, default=0)  # 아직 업종이 없는 회사 수
     n_docs_saved: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # 이번에 저장한 원문 수 (2단계)
     n_docs_pending: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # 아직 원문이 없는 펀드 종목 공시 수
+    n_summaries_made: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # 이번에 만든 요약 수 (3단계)
+    n_summaries_pending: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # 아직 요약이 없는 공시 수
     error: Mapped[str | None] = mapped_column(Text)
     started_at: Mapped[datetime] = mapped_column(DateTime, index=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime)

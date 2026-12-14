@@ -160,3 +160,13 @@ class FakeDartClient:
             row = {**base, "bd_fta": "8,000,000,000", "cv_prc": "20,000", "cvisstk_cnt": "400,000",
                    "cvisstk_tisstk_vs": "3.90", "bd_intr_ex": "0.0", "bd_intr_sf": "1.5", "bd_mtd": "2029년 12월 10일"}
         return {"status": "000", "message": "정상", "list": [row]}
+
+
+def summary_llm(system: str, user: str) -> tuple[dict, dict]:
+    """가짜 요약 (Claude 를 부르지 않음). 첫 회사 공시에만 답이 맞고, 지어낸 숫자가 든 문장은 검사에서 빠져야 한다."""
+    sentences = [
+        {"text": "보통주식 1,000,000주를 새로 발행하기로 했습니다.", "evidence": [
+            {"ref": "b1.r0.c0", "quote": "신주의 종류와 수"}, {"ref": "b1.r0.c2", "quote": "1,000,000"}]},
+        {"text": "조달 금액은 9,999억원입니다.", "evidence": [{"ref": "b1.r0.c2", "quote": "1,000,000"}]},
+    ] if "신주의 종류와 수" in user else []
+    return {"sentences": sentences}, {"status": "ok", "model": "e2e-fake"}

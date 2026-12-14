@@ -195,7 +195,8 @@ def seed() -> Path:
 
     from rebal.disclosure import store
 
-    r = store.ingest(date(2026, 12, 8), date(2026, 12, 8), client=e2e_fake.FakeDartClient(), throttle=0)
+    r = store.ingest(date(2026, 12, 8), date(2026, 12, 8), client=e2e_fake.FakeDartClient(), throttle=0,
+                     llm_fn=e2e_fake.summary_llm)
     if r["status"] != "ok":
         raise SystemExit(f"E2E 공시 저장 실패: {r['error']}")
     f = paths.root() / "state" / ACCOUNTS_FILE

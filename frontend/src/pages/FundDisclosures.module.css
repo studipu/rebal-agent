@@ -25,6 +25,7 @@
 .date { font-variant-numeric: tabular-nums; color: var(--ink-2); font-size: 14px; padding-top: 1px; }
 .body { min-width: 0; }
 .title { font-weight: 500; word-break: keep-all; overflow-wrap: anywhere; }
+.head { margin: 2px 0 0; font-size: 14px; line-height: 1.55; word-break: keep-all; overflow-wrap: anywhere; }
 .meta { margin: 2px 0 0; font-size: 13px; color: var(--ink-2); display: flex; flex-wrap: wrap; gap: 0 var(--s2); }
 .imp { font-weight: 500; color: var(--ink); }
 .high { color: var(--amber); }

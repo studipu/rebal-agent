@@ -19,6 +19,8 @@ class IngestRecord(BaseModel):
     n_sector_pending: int
     n_docs_saved: int
     n_docs_pending: int
+    n_summaries_made: int
+    n_summaries_pending: int
     error: str | None = None
     started_at: str | None = None
     finished_at: str | None = None
@@ -57,6 +59,9 @@ class StoredDisclosure(BaseModel):
     url: str
     document_status: Literal["ok", "unavailable", "failed"] | None = Field(
         None, description="저장한 원문: ok / unavailable(DART 에 원문 파일 없음) / failed(해석 실패) / null(아직 받지 않음)")
+    summary_status: Literal["ok", "failed", "periodic", "too_long"] | None = Field(
+        None, description="요약: ok / failed(근거를 확인하지 못함) / periodic(정기보고서라 안 함) / too_long / null(아직)")
+    summary_head: str | None = Field(None, description="요약 첫 문장")
 
 
 class StockDisclosures(BaseModel):
@@ -88,9 +93,32 @@ class DocumentMeta(BaseModel):
     fetched_at: str
 
 
+class SummaryEvidence(BaseModel):
+    """요약 문장의 근거: 원문의 ref 자리(b3 또는 b5.r2.c1) 글자의 start~end 가 quote 다 (코드가 확인함)."""
+
+    ref: str
+    quote: str
+    start: int
+    end: int
+    labels: list[str] = Field(description="그 자리를 읽는 데 필요한 이름표 (표의 항목 이름·머리칸, 글의 바로 앞 제목)")
+
+
+class SummarySentence(BaseModel):
+    text: str
+    evidence: list[SummaryEvidence]
+
+
+class DisclosureSummaryOut(BaseModel):
+    sentences: list[SummarySentence]
+    n_dropped: int
+    model: str | None = None
+    created_at: str
+
+
 class DisclosureDocumentOut(BaseModel):
     disclosure: StoredDisclosure
     stock_code: str | None = None
+    summary: DisclosureSummaryOut | None = None
     document: DocumentMeta | None = None
     blocks: list[DocumentBlock]
     next_offset: int | None = None

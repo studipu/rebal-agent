@@ -139,7 +139,7 @@ uv run python -m rebal.web                  # http://127.0.0.1:8765/app/ 이 열
   ```bash
   uv run python -m rebal.cli run all                           # 리밸런싱 FUND-A·B·C ("스크립트" 계정으로 기록)
   uv run python -m rebal.cli brief --date 2026-12-07 --lookback 3   # 공시 브리핑 (DART_API_KEY 필요)
-  uv run python -m rebal.cli ingest --days 7                         # 시장 전체 공시 7일치 + 펀드 종목 원문을 DB 에 저장 (DART_API_KEY 필요)
+  uv run python -m rebal.cli ingest --days 7                         # 시장 전체 공시 7일치 + 펀드 종목 원문·요약을 DB 에 저장 (DART_API_KEY 필요, 요약은 Claude 키가 있을 때)
   uv run python -m rebal.cli --email junbi@demo.local run FUND-B    # 그 사람으로 실행 (비밀번호를 물음)
   ```
 

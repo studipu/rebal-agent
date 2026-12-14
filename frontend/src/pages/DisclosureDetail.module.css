@@ -18,3 +18,29 @@
 @media (max-width: 860px) {
   .doc { padding: var(--s4) var(--s3); }
 }
+
+/* 요약: 문장마다 바로 아래에 근거(표의 항목 이름 › 인용 구절). 누르면 원문의 그 자리로 간다 */
+.sentences { margin: 0; padding: 0; list-style: none; max-width: 960px; background: var(--sheet); border: 1px solid var(--rule); }
+.sentences > li { padding: var(--s4) var(--s5); border-top: 1px solid var(--rule); }
+.sentences > li:first-child { border-top: 0; }
+.sentence { margin: 0 0 var(--s2); font-size: 16px; line-height: 1.65; word-break: keep-all; overflow-wrap: anywhere; }
+.evidence { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--s2); }
+.evidence li { max-width: 100%; }
+.quote {
+  display: block; max-width: 100%; min-height: 32px; padding: 5px var(--s3); text-align: left; cursor: pointer;
+  border: 1px solid var(--rule-2); border-radius: var(--r-ctl); background: var(--sheet); color: var(--ink); font: 13px/1.5 var(--ui);
+}
+.quote:hover { border-color: var(--navy); }
+.quote[aria-pressed="true"] { border-color: var(--amber); background: var(--amber-bg); }
+.labels { color: var(--ink-2); margin-right: var(--s2); overflow-wrap: anywhere; }
+.quoteText { color: var(--navy); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.caveat { margin: var(--s3) 0 0; font-size: 13px; color: var(--ink-2); max-width: 80ch; word-break: keep-all; }
+
+/* 원문에서 고른 자리 */
+.mark { background: #ffe08a; color: var(--ink); padding: 1px 0; }
+.pickedRow > td, .pickedRow > th { background: var(--amber-bg); }
+.toSummary { position: fixed; right: var(--s5); bottom: var(--s5); z-index: 10; }
+
+@media (max-width: 860px) {
+  .sentences > li { padding: var(--s3); }
+}

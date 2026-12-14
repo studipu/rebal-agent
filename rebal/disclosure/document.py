@@ -17,6 +17,7 @@ from __future__ import annotations
 import io
 import re
 import zipfile
+from collections.abc import Iterator
 from html.parser import HTMLParser
 
 PARSER_VERSION = 1
@@ -227,3 +228,68 @@ def text_of(block: dict) -> str:
 def n_chars(blocks: list[dict]) -> int:
     return sum(len(b.get("text", "")) if b["type"] != "table" else sum(len(c["t"]) for r in b["rows"] for c in r)
                for b in blocks)
+
+
+# ---------------- 자리(ref) ----------------
+# 글 조각은 "b3", 표의 칸은 "b5.r2.c1" (5번 조각의 2번 행, 1번 칸. 모두 0부터, 칸은 그 행에 적힌 순서).
+
+REF = re.compile(r"b(\d+)(?:\.r(\d+)\.c(\d+))?")
+
+
+def text_at(blocks: list[dict], ref: str) -> str | None:
+    """그 자리의 글자. 없는 자리면 None (표에서 칸을 정하지 않은 "b5" 도 None)."""
+    m = REF.fullmatch(ref)
+    if not m or int(m[1]) >= len(blocks):
+        return None
+    b = blocks[int(m[1])]
+    if b["type"] != "table":
+        return b["text"] if m[2] is None and b["type"] != "img" else None
+    if m[2] is None or int(m[2]) >= len(b["rows"]) or int(m[3]) >= len(b["rows"][int(m[2])]):
+        return None
+    return b["rows"][int(m[2])][int(m[3])]["t"]
+
+
+def places(blocks: list[dict]) -> Iterator[tuple[str, str]]:
+    """글자가 있는 모든 자리: (ref, 글자)."""
+    for b in blocks:
+        if b["type"] == "table":
+            for r, row in enumerate(b["rows"]):
+                for c, cell in enumerate(row):
+                    if cell["t"]:
+                        yield f"{b['id']}.r{r}.c{c}", cell["t"]
+        elif b["type"] != "img":
+            yield b["id"], b["text"]
+
+
+def grid(rows: list[list[dict]]) -> list[dict[int, tuple[int, int]]]:
+    """합친 칸을 펼친 격자: 행마다 {열 번호: (그 칸이 적힌 행, 그 행에서 몇 번째 칸)}."""
+    out: list[dict[int, tuple[int, int]]] = [{} for _ in rows]
+    for r, row in enumerate(rows):
+        col = 0
+        for c, cell in enumerate(row):
+            while col in out[r]:
+                col += 1
+            for rr in range(r, min(r + cell["rs"], len(rows))):
+                for cc in range(col, col + cell["cs"]):
+                    out[rr].setdefault(cc, (r, c))
+            col += cell["cs"]
+    return out
+
+
+def labels(blocks: list[dict], ref: str) -> list[str]:
+    """그 자리를 읽는 데 필요한 이름표. 칸: 같은 행에서 왼쪽에 걸린 칸들(세로로 합친 칸 포함)과 그 열의 머리칸.
+    글: 바로 앞 제목."""
+    m = REF.fullmatch(ref)
+    i = int(m[1])
+    b = blocks[i]
+    if b["type"] != "table":
+        head = next((x["text"] for x in reversed(blocks[:i]) if x["type"] == "h"), None)
+        return [head] if head and b["type"] != "h" else []
+    here, rows = (int(m[2]), int(m[3])), b["rows"]
+    g = grid(rows)
+    line = g[here[0]]
+    col = next((c for c in sorted(line) if line[c] == here), 0)
+    found = [line[c] for c in sorted(line) if c < col]
+    found += [o for r in range(here[0]) if (o := g[r].get(col)) and rows[o[0]][o[1]]["h"]]
+    texts = [rows[r][c]["t"] for r, c in dict.fromkeys(found) if (r, c) != here]
+    return [t for t in texts if t and t != "-"]

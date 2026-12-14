@@ -9,6 +9,7 @@
     uv run python -m rebal.cli brief [--date YYYY-MM-DD] [--lookback N]
     uv run python -m rebal.cli ingest [--days 7] [--end YYYY-MM-DD]   # 시장 전체 공시를 DB 에 저장
     uv run python -m rebal.cli documents                              # 펀드 종목 공시의 빠진 원문만 채우기
+    uv run python -m rebal.cli summaries [--limit 50]                 # 빠진 요약만 만들기 (Claude API 비용이 듦)
 
 실행 주체
 - `--email <내 이메일>` 을 앞에 붙이면 (비밀번호는 실행 중에 물어봄) 그 사람으로 실행한다.
@@ -58,6 +59,7 @@ def _ingest(argv: list[str], actor: str) -> int:
     print(f"  상태 {r['status']} · 받은 공시 {r['n_listed']}건 · 새로 저장 {r['n_new']}건 · "
           f"업종 채움 {r['n_sector_filled']}곳 (남은 회사 {r['n_sector_pending']}곳)")
     print(f"  펀드 종목 원문: 저장 {r['n_docs_saved']}건 (남은 공시 {r['n_docs_pending']}건)")
+    print(f"  펀드 종목 요약: 만듦 {r['n_summaries_made']}건 (남은 공시 {r['n_summaries_pending']}건)")
     if r["error"]:
         print(f"  참고: {r['error']}")
     return 0 if r["status"] in ("ok", "partial") else 1
@@ -73,6 +75,28 @@ def _documents() -> int:
         print(f"오류: {e}")
         return 1
     print(f"[공시 원문] 저장 {saved}건 · 남은 공시 {pending}건")
+    if stop:
+        print(f"  참고: {stop}")
+    return 1 if stop else 0
+
+
+def _summaries(argv: list[str]) -> int:
+    import argparse
+
+    from rebal.core import llm
+    from rebal.disclosure import summary
+
+    ap = argparse.ArgumentParser(prog="python -m rebal.cli summaries")
+    ap.add_argument("--limit", type=int, default=summary.LIMIT, help="이번에 만들 요약 수 상한")
+    a = ap.parse_args(argv)
+    if a.limit < 1:
+        print("오류: --limit 은 1 이상")
+        return 1
+    if not llm._has_credentials():
+        print(f"오류: Claude 를 쓸 수 없음 ({llm.NOT_CONFIGURED})")
+        return 1
+    made, pending, stop = summary.fill_summaries(limit=a.limit)
+    print(f"[공시 요약] 만듦 {made}건 · 남은 공시 {pending}건")
     if stop:
         print(f"  참고: {stop}")
     return 1 if stop else 0
@@ -97,6 +121,8 @@ def main(argv=None) -> int:
         return _ingest(argv[1:], "human-cli" if email else "script")
     if argv and argv[0] == "documents":
         return _documents()
+    if argv and argv[0] == "summaries":
+        return _summaries(argv[1:])
     if argv and argv[0] == "brief":
         from rebal.disclosure.cli import main as brief_main
 
