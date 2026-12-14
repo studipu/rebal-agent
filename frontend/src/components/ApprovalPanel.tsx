@@ -7,11 +7,12 @@ import type { DecisionOut, ExportOut, RunDetail } from "../api/types";
 import { useAuth } from "../auth/context";
 import { EVENT, isBlocked, time } from "../lib/format";
 import { cx, noPermText } from "../lib/ui";
+import { ReviewGapNote } from "./DisclosureReview";
 import { useToast } from "./toast";
 import ui from "./ui.module.css";
 import s from "./ApprovalPanel.module.css";
 
-type Run = Pick<RunDetail, "run_id" | "kind" | "status" | "approval" | "can_decide" | "created_by">;
+type Run = Pick<RunDetail, "run_id" | "kind" | "status" | "approval" | "can_decide" | "created_by"> & Partial<Pick<RunDetail, "disclosure">>;
 
 /* 결재란 "작성" 칸에 쓸 이름. 에이전트(서비스 계정)가 사람의 토큰으로 만든 초안이면 "에이전트 (요청: 시킨 사람)" */
 function drafterName(run: Run): string | null {
@@ -158,6 +159,9 @@ export function ApprovalPanel({ run, onChanged }: { run: Run; onChanged: () => P
             <strong>결재 전에 확인하세요</strong>
             <p>{cd.warning}</p>
           </div>
+        )}
+        {mayDecide && run.kind === "disclosure" && (
+          <ReviewGapNote items={run.disclosure?.items} when="결재는 할 수 있지만, 작성자의 검토가 끝났는지 확인하세요." />
         )}
         {mayDecide && (
           <form className={s.decide} onSubmit={(e) => e.preventDefault()}>

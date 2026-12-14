@@ -8,6 +8,20 @@ import ui from "./ui.module.css";
 
 const reviewLabel = { unreviewed: "미확인", reviewed: "확인 완료", follow_up: "추가 검토 필요" };
 
+/** 검토가 끝나지 않은 공시(미확인·추가 검토 필요)가 남아 있으면 알린다. 막지는 않는다: 결재 요청·결재는 사람이 판단한다. */
+export function ReviewGapNote({ items, when }: { items: DisclosureReviewItem[] | null | undefined; when: string }) {
+  const open = (items ?? []).filter((i) => i.review.status === "unreviewed").length;
+  const follow = (items ?? []).filter((i) => i.review.status === "follow_up").length;
+  if (!open && !follow) return null;
+  const parts = [open && `미확인 ${open}건`, follow && `추가 검토 필요 ${follow}건`].filter(Boolean).join(", ");
+  return (
+    <div className={`${ui.notice} ${ui.caution}`} role="note">
+      <strong>검토가 끝나지 않은 공시가 있습니다</strong>
+      <p>{parts}. {when}</p>
+    </div>
+  );
+}
+
 export function FundHoldings({ fund, asof }: { fund: DisclosureFund; asof: string }) {
   return (
     <section className={ui.block} aria-label="보유 내역">
