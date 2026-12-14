@@ -2,7 +2,7 @@
 
 작성: QA 원태 · 시작 브랜치 `f3-api-jobs` · 관련 설계 `docs/fullstack_design.md` 5·6장 (F3), 15장 (15-2)
 
-1~8장은 F3, 9장 F4, 10장 F5, 11장 F6, 12장 F7, 13장 15-2 실패 안내·다시 실행·복구 지표, 14장 공시 저장 1단계, 15장 공시 원문 저장 2단계.
+1~8장은 F3, 9장 F4, 10장 F5, 11장 F6, 12장 F7, 13장 15-2 실패 안내·다시 실행·복구 지표, 14장 공시 저장 1단계, 15장 공시 원문 저장 2단계, 16장 공시 요약과 근거 3단계.
 (3-5 "아침 브리핑 예약" 시나리오 S40~S45 는 14장에서 예약이 공시 수집으로 바뀌며 지웠다.)
 
 이 문서는 "무엇이 잘못될 수 있는가"에서 출발해, 각 위험을 어떤 시험으로 잡는지 적는다.
@@ -687,3 +687,23 @@ QA 시나리오 문서를 따로 만들지 않고, 위험마다 시험 위치를
 | 시점 | SQLite | PostgreSQL | Vitest | E2E |
 |---|---|---|---|---|
 | 공시 원문 2단계 | 642 passed, 2 skipped | 643 passed, 1 skipped | 81 | 11/11 |
+
+## 16. 공시 요약과 근거 3단계 (2026-12-15)
+
+| 위험 | 시험 (`test_disclosure_summary.py`) |
+|---|---|
+| 지어낸 구절·숫자, 근거 없는 문장이 화면에 나간다 | `test_unsupported_sentences_are_dropped` 10가지, `test_unsupported_sentence_never_reaches_the_summary`, E2E E12(가짜 요약의 "9,999억원"이 안 보임) |
+| 같은 숫자가 여러 곳에 있는데 엉뚱한 자리를 가리킨다 | `test_wrong_place_is_fixed_only_when_the_quote_is_unique`, Vitest "인용 구절만 칠하고" |
+| 숫자만 보이고 무엇인지 모른다 | `test_labels_explain_a_cell_with_merged_and_header_cells` |
+| 원문·해석이 바뀌었는데 옛 자리를 가리킨다 | `test_summary_is_hidden_and_remade_when_the_parser_changes`, `test_summary_is_remade_when_the_rules_change` |
+| 비용이 샌다 (같은 공시를 또, 정기보고서·긴 문서, 실패한 것을 매번) | `test_fund_disclosures_are_summarized_once_and_shown_with_evidence`, `test_periodic_and_long_documents_are_not_summarized`, `test_failed_summary_is_not_retried_every_time`, `test_clean_summary_calls_claude_once` |
+| Claude 장애·잔액 부족이 공시 저장까지 막는다, 이유가 안 보인다 | `test_api_error_stops_without_saving_and_resumes_later`, `test_unexpected_error_does_not_fail_the_ingest`, `test_without_claude_key_only_documents_are_stored`, Vitest "이유를 알린다" |
+| 근거가 긴 문서의 뒷부분에 있어 못 찾아간다 | Vitest "이어 받아서 보여 준다" |
+
+**아직 확인하지 못한 것**: 실제 Claude 가 쓴 요약의 품질과 비용 (API 잔액 부족으로 호출이 거절됨). 시험의 요약은 모두 가짜다.
+
+남은 위험: 해석 오류, 단위를 잘못 옮긴 것, 중요한 내용의 누락은 코드가 잡지 못한다.
+
+| 시점 | SQLite | PostgreSQL | Vitest | E2E |
+|---|---|---|---|---|
+| 공시 요약 3단계 | 680 passed, 2 skipped | 681 passed, 1 skipped | 88 | 12/12 |

@@ -25,12 +25,19 @@ function UpdateNote({ st }: { st: IngestStatus }) {
     );
   }
   const failed = st.last && st.last.status === "failed";
+  const partial = st.last?.status === "partial" ? st.last.error : null;  // 예: 요약 중단(잔액 부족), 업종 조회 중단
   return (
     <>
       <p className={ui.muted}>
         저장된 공시 {st.n_stored.toLocaleString("ko-KR")}건 · 접수일 {st.stored_from} ~ {st.stored_to}
         {ok && <> · 마지막 업데이트 {time(ok.finished_at)} ({INGEST[ok.status]})</>}
       </p>
+      {partial && (
+        <div className={cx(ui.notice, ui.caution)} role="note">
+          <strong>최근 수집에서 끝내지 못한 일이 있습니다</strong>
+          <p>{partial}. 공시 목록은 저장됐고, 남은 일은 다음 수집 때 이어서 합니다.</p>
+        </div>
+      )}
       {failed && (
         <div className={cx(ui.notice, ui.caution)} role="note">
           <strong>최근 공시 수집이 실패했습니다</strong>
@@ -61,6 +68,7 @@ function DisclosureList({ stockCode, name, fundId }: { stockCode: string; name: 
             <span className={s.date}>{d.rcept_dt}</span>
             <div className={s.body}>
               <Link className={s.title} to={`/disclosures/${d.rcept_no}?fund=${encodeURIComponent(fundId)}`}>{d.title}</Link>
+              {d.summary_head && <p className={s.head}>{d.summary_head}</p>}
               <p className={s.meta}>
                 <span className={cx(s.imp, d.importance === "high" && s.high)}>{IMPORTANCE[d.importance]}</span>
                 {d.category_name}

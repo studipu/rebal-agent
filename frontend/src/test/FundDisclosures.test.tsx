@@ -11,12 +11,12 @@ const fund = {
   ],
 };
 const ingest = { status: "ok", actor: "scheduler", bgn: "2026-12-06", end: "2026-12-08", n_listed: 5, n_new: 5,
-  n_sector_pending: 0, n_docs_saved: 0, n_docs_pending: 0, error: null, started_at: "2026-12-08T07:30:00", finished_at: "2026-12-08T07:31:00" };
+  n_sector_pending: 0, n_docs_saved: 0, n_docs_pending: 0, n_summaries_made: 0, n_summaries_pending: 0, error: null, started_at: "2026-12-08T07:30:00", finished_at: "2026-12-08T07:31:00" };
 const status = { last: ingest, last_success: ingest, n_stored: 5, stored_from: "2026-12-07", stored_to: "2026-12-08" };
 const item = (no: string, title: string, extra = {}) => ({
   rcept_no: no, rcept_dt: `${no.slice(0, 4)}-${no.slice(4, 6)}-${no.slice(6, 8)}`, corp_name: "가상전자", title,
   report_nm: title, corrected: false, flr_nm: "가상전자", rm: null, category: "other", category_name: "기타",
-  importance: "low", classified_by: "rule", document_status: "ok", url: `https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${no}`, ...extra,
+  importance: "low", classified_by: "rule", document_status: "ok", summary_status: null, summary_head: null, url: `https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${no}`, ...extra,
 });
 
 function server(over: Record<string, () => Response> = {}) {
@@ -28,7 +28,7 @@ function server(over: Record<string, () => Response> = {}) {
     }),
     "GET /api/v1/disclosures?stock_code=111110&limit=30": () => json(200, { stock_code: "111110", next_before: "20261207000001", items: [
       item("20261208000003", "단일판매ㆍ공급계약체결", { corrected: true, category_name: "공급계약", importance: "medium" }),
-      item("20261207000002", "유상증자결정", { category_name: "유상증자", importance: "high" }),
+      item("20261207000002", "유상증자결정", { category_name: "유상증자", importance: "high", summary_status: "ok", summary_head: "보통주식 1,000,000주를 새로 발행합니다." }),
     ] }),
     "GET /api/v1/disclosures?stock_code=111110&limit=30&before=20261207000001": () => json(200, { stock_code: "111110", next_before: null, items: [
       item("20261207000001", "임원ㆍ주요주주특정증권등소유상황보고서"),
@@ -52,6 +52,7 @@ test("첫 종목의 공시가 최신순으로, 원문 링크·분류·정정 표
   // 제목 → 앱 안의 저장된 원문, 옆의 "DART 원문" → DART 사이트 새 창
   expect(within(rows[1]!).getByRole("link", { name: "유상증자결정" })).toHaveAttribute("href", "/disclosures/20261207000002?fund=TEST");
   expect(rows[1]).not.toHaveTextContent("저장된 원문 없음");
+  expect(rows[1]).toHaveTextContent("보통주식 1,000,000주를 새로 발행합니다.");  // 요약 첫 문장
   const link = within(rows[1]!).getByRole("link", { name: /DART 원문/ });
   expect(link).toHaveAttribute("href", "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261207000002");
   expect(link).toHaveAttribute("target", "_blank");
@@ -98,4 +99,11 @@ test("저장된 공시가 없으면 채우는 방법을, 최근 수집이 실패
   const note = await screen.findByRole("note");
   expect(note).toHaveTextContent("최근 공시 수집이 실패했습니다");
   expect(note).toHaveTextContent("ConnectError: 연결 실패");
+});
+
+test("요약 같은 일부 단계가 멈췄으면 이유를 알린다", async () => {
+  const partial = { ...ingest, status: "partial", error: "공시 요약 중단: Claude API 사용 잔액 부족" };
+  server({ "GET /api/v1/disclosures/status": () => json(200, { ...status, last: partial, last_success: partial }) });
+  renderApp(<FundDisclosures />);
+  expect(await screen.findByRole("note")).toHaveTextContent("Claude API 사용 잔액 부족");
 });

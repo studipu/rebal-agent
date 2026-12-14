@@ -849,6 +849,16 @@
               }
             ],
             "title": "Stock Code"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DisclosureSummaryOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -1006,6 +1016,43 @@
           "history"
         ],
         "title": "DisclosureReviewItem",
+        "type": "object"
+      },
+      "DisclosureSummaryOut": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "n_dropped": {
+            "title": "N Dropped",
+            "type": "integer"
+          },
+          "sentences": {
+            "items": {
+              "$ref": "#/components/schemas/SummarySentence"
+            },
+            "title": "Sentences",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sentences",
+          "n_dropped",
+          "created_at"
+        ],
+        "title": "DisclosureSummaryOut",
         "type": "object"
       },
       "DocumentBlock": {
@@ -1640,6 +1687,14 @@
             "title": "N Sector Pending",
             "type": "integer"
           },
+          "n_summaries_made": {
+            "title": "N Summaries Made",
+            "type": "integer"
+          },
+          "n_summaries_pending": {
+            "title": "N Summaries Pending",
+            "type": "integer"
+          },
           "started_at": {
             "anyOf": [
               {
@@ -1671,7 +1726,9 @@
           "n_new",
           "n_sector_pending",
           "n_docs_saved",
-          "n_docs_pending"
+          "n_docs_pending",
+          "n_summaries_made",
+          "n_summaries_pending"
         ],
         "title": "IngestRecord",
         "type": "object"
@@ -3428,6 +3485,36 @@
             ],
             "title": "Rm"
           },
+          "summary_head": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "요약 첫 문장",
+            "title": "Summary Head"
+          },
+          "summary_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ok",
+                  "failed",
+                  "periodic",
+                  "too_long"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "요약: ok / failed(근거를 확인하지 못함) / periodic(정기보고서라 안 함) / too_long / null(아직)",
+            "title": "Summary Status"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -3451,6 +3538,65 @@
           "url"
         ],
         "title": "StoredDisclosure",
+        "type": "object"
+      },
+      "SummaryEvidence": {
+        "description": "요약 문장의 근거: 원문의 ref 자리(b3 또는 b5.r2.c1) 글자의 start~end 가 quote 다 (코드가 확인함).",
+        "properties": {
+          "end": {
+            "title": "End",
+            "type": "integer"
+          },
+          "labels": {
+            "description": "그 자리를 읽는 데 필요한 이름표 (표의 항목 이름·머리칸, 글의 바로 앞 제목)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "quote": {
+            "title": "Quote",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "start": {
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ref",
+          "quote",
+          "start",
+          "end",
+          "labels"
+        ],
+        "title": "SummaryEvidence",
+        "type": "object"
+      },
+      "SummarySentence": {
+        "properties": {
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/SummaryEvidence"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "evidence"
+        ],
+        "title": "SummarySentence",
         "type": "object"
       },
       "TokenCreated": {

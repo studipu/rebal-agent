@@ -46,3 +46,20 @@ test("E11 공시 제목을 누르면 저장된 원문이 표까지 앱 안에서
   await page.getByRole("link", { name: /공시 목록/ }).click();
   await expect(page.getByRole("tab", { name: /가상바이오/ })).toHaveAttribute("aria-selected", "true");
 });
+
+test("E12 요약 문장의 근거를 누르면 원문의 그 칸이 칠해지고, 근거 없는 문장은 요약에 없다", async ({ page }) => {
+  await login(page, "viewer");
+  await page.goto("/app/disclosures?fund=E2E-FUND&stock=990010");
+  const row = page.getByRole("listitem").filter({ hasText: "유상증자결정" });
+  await expect(row).toContainText("보통주식 1,000,000주를 새로 발행하기로 했습니다.");
+  await row.getByRole("link", { name: "유상증자결정", exact: true }).click();
+  const box = page.getByRole("region", { name: "요약" });
+  await expect(box).toContainText("근거를 확인하지 못한 문장 1개는 뺐습니다");
+  await expect(box).not.toContainText("9,999억원");  // 가짜 요약이 지어낸 숫자
+  await box.getByRole("button", { name: /보통주식 \(주\).*1,000,000/ }).click();
+  const mark = page.getByRole("region", { name: "저장된 원문" }).locator("mark");
+  await expect(mark).toHaveText("1,000,000");
+  await expect(mark).toBeInViewport();
+  await page.getByRole("button", { name: "요약으로 돌아가기" }).click();
+  await expect(mark).toHaveCount(0);
+});

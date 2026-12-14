@@ -47,3 +47,5 @@ export type CompanyInfo = S["CompanyInfo"];
 export type StockDisclosures = S["StockDisclosures"];
 export type DisclosureDocument = S["DisclosureDocumentOut"];
 export type DocumentBlock = S["DocumentBlock"];
+export type DisclosureSummary = S["DisclosureSummaryOut"];
+export type SummaryEvidence = S["SummaryEvidence"];

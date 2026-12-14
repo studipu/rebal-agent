@@ -5,9 +5,9 @@
 2. 회사 표(companies)에 없는 회사를 넣고, 공시 표(disclosures)에 새 접수번호만 넣는다 → 몇 번을 돌려도 같은 공시는 한 줄.
 3. 업종을 아직 모르는 회사는 회사 개황(company.json)으로 업종 코드를 채운다. 한 번에 sector_limit 곳까지,
    상장사부터. 나머지는 다음 수집 때 이어서 (DART 하루 호출 한도를 한 번에 다 쓰지 않게).
-4. 분류는 config/disclosure_rules.yaml 규칙으로 코드가 정한다. 규칙에 안 걸리면 "기타"(unclassified). LLM 은 쓰지 않는다.
-
+4. 분류는 config/disclosure_rules.yaml 규칙으로 코드가 정한다. 규칙에 안 걸리면 "기타"(unclassified). 분류에는 LLM 을 쓰지 않는다.
 5. 펀드 보유 종목(config/disclosure_funds.yaml)의 공시는 원문(document.xml)도 받아 저장한다 (2단계, disclosure_documents).
+6. 그 원문을 Claude 로 요약하고 문장마다 근거를 확인해 저장한다 (3단계, summary.py). 키가 없으면 건너뛴다.
 
 수집 한 번마다 disclosure_ingests 에 기록(시작·끝·건수·오류)을 남긴다. 오류 글에서는 키를 가린다.
 """
@@ -22,9 +22,9 @@ from datetime import date, datetime, timedelta
 
 from sqlalchemy import and_, false, func, or_, select, true
 
-from ..db.models import Company, Disclosure, DisclosureDocument, DisclosureIngest
+from ..db.models import Company, Disclosure, DisclosureDocument, DisclosureIngest, DisclosureSummary
 from ..db.session import session_scope
-from . import classify, dart, document, portfolios, sectors
+from . import classify, dart, document, portfolios, sectors, summary
 
 log = logging.getLogger("rebal.disclosure")
 
@@ -236,8 +236,9 @@ def _finish(ingest_id: int, **fields) -> None:
 
 
 def ingest(bgn: date, end: date, *, client=None, actor: str = "script", sector_limit: int = SECTOR_LIMIT,
-           throttle: float = THROTTLE, sleep: Callable[[float], None] = _time.sleep) -> dict:
-    """기간(bgn~end) 시장 전체 공시를 받아 저장한다. 실패해도 기록을 남기고 결과 dict 를 돌려준다."""
+           throttle: float = THROTTLE, sleep: Callable[[float], None] = _time.sleep, llm_fn=None) -> dict:
+    """기간(bgn~end) 시장 전체 공시를 받아 저장한다. 실패해도 기록을 남기고 결과 dict 를 돌려준다.
+    llm_fn: 요약에 쓸 함수 (기본 Claude API. 시험은 가짜를 넣는다)."""
     from ..jobs.diagnosis import redact
     from .service import live_client
 
@@ -247,7 +248,8 @@ def ingest(bgn: date, end: date, *, client=None, actor: str = "script", sector_l
         raise ValueError("회사를 지정하지 않은 공시 조회는 3개월 이내만 됩니다")
     ingest_id = _start(actor, bgn, end)
     out = {"id": ingest_id, "bgn": bgn.isoformat(), "end": end.isoformat(), "status": "failed", "n_listed": 0,
-           "n_new": 0, "n_sector_filled": 0, "n_sector_pending": 0, "n_docs_saved": 0, "n_docs_pending": 0, "error": None}
+           "n_new": 0, "n_sector_filled": 0, "n_sector_pending": 0, "n_docs_saved": 0, "n_docs_pending": 0,
+           "n_summaries_made": 0, "n_summaries_pending": 0, "error": None}
     try:
         client = client or live_client()
         items, complete = list_all(client, bgn, end)
@@ -262,6 +264,9 @@ def ingest(bgn: date, end: date, *, client=None, actor: str = "script", sector_l
         out["n_docs_saved"], out["n_docs_pending"], doc_stop = fill_documents(client, throttle=throttle, sleep=sleep)
         if doc_stop:
             notes.append(doc_stop)
+        out["n_summaries_made"], out["n_summaries_pending"], sum_stop = summary.fill_summaries(llm_fn)
+        if sum_stop:
+            notes.append(sum_stop)
         out["status"] = "partial" if notes else "ok"
         out["error"] = redact(" / ".join(notes)) if notes else None
     except Exception as e:  # noqa: BLE001 — 실패도 기록으로 남기고 호출한 쪽(예약·CLI)이 판단한다
@@ -269,12 +274,13 @@ def ingest(bgn: date, end: date, *, client=None, actor: str = "script", sector_l
         log.warning("공시 수집 실패 (%s~%s): %s", bgn, end, out["error"])
     _finish(ingest_id, status=out["status"], n_listed=out["n_listed"], n_new=out["n_new"],
             n_sector_filled=out["n_sector_filled"], n_sector_pending=out["n_sector_pending"],
-            n_docs_saved=out["n_docs_saved"], n_docs_pending=out["n_docs_pending"], error=out["error"])
+            n_docs_saved=out["n_docs_saved"], n_docs_pending=out["n_docs_pending"],
+            n_summaries_made=out["n_summaries_made"], n_summaries_pending=out["n_summaries_pending"], error=out["error"])
     from ..core import audit
 
     audit.log(end, "ingest_disclosures", actor, {"bgn": out["bgn"], "end": out["end"]},
               {k: out[k] for k in ("status", "n_listed", "n_new", "n_sector_filled", "n_sector_pending", "n_docs_saved",
-                                   "n_docs_pending", "error")})
+                                   "n_docs_pending", "n_summaries_made", "n_summaries_pending", "error")})
     return out
 
 
@@ -312,6 +318,7 @@ def last_ingest() -> dict | None:
             return {"status": r.status, "actor": r.actor, "bgn": r.bgn_de.isoformat(), "end": r.end_de.isoformat(),
                     "n_listed": r.n_listed, "n_new": r.n_new, "n_sector_pending": r.n_sector_pending,
                     "n_docs_saved": r.n_docs_saved, "n_docs_pending": r.n_docs_pending,
+                    "n_summaries_made": r.n_summaries_made, "n_summaries_pending": r.n_summaries_pending,
                     "error": r.error, "started_at": _iso(r.started_at), "finished_at": _iso(r.finished_at)}
 
         return {"last": d(last), "last_success": d(good), "n_stored": total,
@@ -334,20 +341,25 @@ def _category_names() -> dict[str, str]:
     return {c["id"]: c["name"] for c in classify.load_rules()["categories"]}
 
 
-def _item(r: Disclosure, names: dict[str, str], document_status: str | None) -> dict:
+def _item(r: Disclosure, names: dict[str, str], document_status: str | None, n_chars: int | None,
+          sm: DisclosureSummary | None) -> dict:
     return {"rcept_no": r.rcept_no, "rcept_dt": r.rcept_dt.isoformat(), "corp_name": r.corp_name,
             "title": r.title, "report_nm": r.report_nm, "corrected": r.corrected, "flr_nm": r.flr_nm,
             "rm": r.rm, "category": r.category, "category_name": names.get(r.category, r.category),
             "importance": r.importance, "classified_by": r.classified_by,
-            "url": dart.viewer_url(r.rcept_no), "document_status": document_status}
+            "url": dart.viewer_url(r.rcept_no), "document_status": document_status,
+            "summary_status": summary.status_of(r.category, document_status, n_chars, sm),
+            "summary_head": sm.sentences[0]["text"] if sm and sm.sentences else None}
 
 
 def for_stock(stock_code: str, limit: int = 50, before: str | None = None) -> dict:
     """한 종목의 공시, 최신순 (접수일 → 접수번호 내림차순). before: 앞 쪽의 마지막 접수번호 (다음 쪽)."""
     names = _category_names()
+    doc = DisclosureDocument
     with session_scope() as s:
-        q = (select(Disclosure, DisclosureDocument.status)
-             .outerjoin(DisclosureDocument, DisclosureDocument.rcept_no == Disclosure.rcept_no)
+        q = (select(Disclosure, doc.status, doc.n_chars, doc.raw_sha256, doc.parser_version, DisclosureSummary)
+             .outerjoin(doc, doc.rcept_no == Disclosure.rcept_no)
+             .outerjoin(DisclosureSummary, DisclosureSummary.rcept_no == Disclosure.rcept_no)
              .where(Disclosure.stock_code == stock_code))
         if before:
             # 접수번호의 날짜와 접수일이 다른 공시가 있다 (실데이터 약 5%) → 정렬과 같은 (접수일, 접수번호)로 이어 받는다
@@ -357,7 +369,7 @@ def for_stock(stock_code: str, limit: int = 50, before: str | None = None) -> di
             q = q.where(or_(Disclosure.rcept_dt < cur.rcept_dt,
                             and_(Disclosure.rcept_dt == cur.rcept_dt, Disclosure.rcept_no < before)))
         rows = s.execute(q.order_by(Disclosure.rcept_dt.desc(), Disclosure.rcept_no.desc()).limit(limit + 1)).all()
-        items = [_item(r, names, st) for r, st in rows[:limit]]
+        items = [_item(r, names, st, n, summary.valid(sm, sha, pv)) for r, st, n, sha, pv, sm in rows[:limit]]
     return {"stock_code": stock_code, "items": items,
             "next_before": items[-1]["rcept_no"] if len(rows) > limit else None}
 
@@ -370,7 +382,10 @@ def document_page(rcept_no: str, offset: int = 0, limit: int = 200) -> dict:
             raise FileNotFoundError(f"저장된 공시가 없습니다: {rcept_no}")
         d = s.get(DisclosureDocument, rcept_no)
         ok = d is not None and d.status == "ok"
-        return {"disclosure": _item(r, _category_names(), d.status if d else None), "stock_code": r.stock_code,
+        sm = summary.valid(s.get(DisclosureSummary, rcept_no), d.raw_sha256, d.parser_version) if ok else None
+        return {"disclosure": _item(r, _category_names(), d.status if d else None, d.n_chars if d else None, sm),
+                "stock_code": r.stock_code,
+                "summary": summary.view(sm, d.blocks) if sm and sm.status == "ok" else None,
                 "document": {"n_blocks": d.n_blocks, "n_chars": d.n_chars, "sha256": d.raw_sha256,
                              "fetched_at": _iso(d.fetched_at)} if ok else None,
                 "blocks": d.blocks[offset:offset + limit] if ok else [],

@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -28,6 +28,7 @@ class LLMResult:
     detail: str = ""
     model: str = ""
     request_id: str = ""
+    usage: dict = field(default_factory=dict)  # input_tokens / output_tokens
 
 
 # 자격 증명이 없거나 일부러 끈 경우의 detail. 실행 결과 안내가 "실패"가 아니라 "꺼짐"으로 구분하는 데 쓴다
@@ -49,7 +50,7 @@ def model_name() -> str:
     return os.environ.get("REBAL_LLM_MODEL", DEFAULT_MODEL)
 
 
-def generate(system: str, user: str, schema: type[BaseModel]) -> LLMResult:
+def generate(system: str, user: str, schema: type[BaseModel], *, max_tokens: int = 2000, effort: str = "low") -> LLMResult:
     model = model_name()
     if not _has_credentials():
         return LLMResult(None, "no_credentials", NOT_CONFIGURED, model)
@@ -59,11 +60,11 @@ def generate(system: str, user: str, schema: type[BaseModel]) -> LLMResult:
     client = anthropic.Anthropic(max_retries=2, timeout=60)
     kwargs = dict(
         model=model,
-        max_tokens=2000,
+        max_tokens=max_tokens,
         system=system,
         messages=[{"role": "user", "content": user}],
         output_format=schema,
-        output_config={"effort": "low"},  # 짧은 문장 작성이라 낮은 effort로 충분
+        output_config={"effort": effort},  # 기본 low: 짧은 문장 작성이라 충분
     )
     try:
         if model.startswith(FALLBACK_CAPABLE):
@@ -77,13 +78,17 @@ def generate(system: str, user: str, schema: type[BaseModel]) -> LLMResult:
     except anthropic.RateLimitError as e:
         return LLMResult(None, "api_error", f"요청 한도 초과: {e.message}", model)
     except anthropic.APIStatusError as e:
+        if "credit balance" in str(e.message):
+            return LLMResult(None, "api_error", "Claude API 사용 잔액 부족 (Claude Console 결제 화면에서 충전 필요)", model)
         return LLMResult(None, "api_error", f"API 오류 {e.status_code}: {e.message}", model)
     except anthropic.APIConnectionError as e:
         return LLMResult(None, "api_error", f"네트워크 오류: {e}", model)
 
     rid = getattr(resp, "_request_id", "") or ""
+    used = getattr(resp, "usage", None)
+    usage = {k: getattr(used, k, None) or 0 for k in ("input_tokens", "output_tokens")}
     if resp.stop_reason == "refusal":
-        return LLMResult(None, "refusal", str(getattr(resp, "stop_details", "")), model, rid)
+        return LLMResult(None, "refusal", str(getattr(resp, "stop_details", "")), model, rid, usage)
     if resp.stop_reason != "end_turn" or resp.parsed_output is None:
-        return LLMResult(None, "incomplete", f"stop_reason={resp.stop_reason}", model, rid)
-    return LLMResult(resp.parsed_output, "ok", "", model, rid)
+        return LLMResult(None, "incomplete", f"stop_reason={resp.stop_reason}", model, rid, usage)
+    return LLMResult(resp.parsed_output, "ok", "", model, rid, usage)
