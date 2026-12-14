@@ -78,3 +78,11 @@ test("이미 다시 실행했으면 새 실행 링크, 실행 권한이 없으�
   expect(screen.queryByRole("button", { name: "다시 실행" })).not.toBeInTheDocument();
   expect(screen.getByText(/실행 권한이 있는 사람/)).toBeInTheDocument();
 });
+
+test("참고(info)는 조용한 상자로, 다시 실행 버튼 없이", () => {
+  renderApp(<RecoveryNote rec={{ ...failed, state: "info", title: "완료 · 새 공시 없음", cause: null, cause_label: null, rerunnable: false }} run={run} />, { user: users.preparer });
+  const box = screen.getByRole("region", { name: "실행 결과 안내" });
+  expect(box).toHaveTextContent("완료 · 새 공시 없음");
+  expect(box.className).not.toMatch(/banner/);
+  expect(screen.queryByRole("button", { name: "다시 실행" })).not.toBeInTheDocument();
+});

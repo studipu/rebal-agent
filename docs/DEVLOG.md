@@ -878,3 +878,11 @@ uv run pytest -q
 
 **확인**: `tests/test_rerun.py` 12개 (동시 4건 요청 → 새 run 1개 포함), SQLite **609 passed, 2 skipped**, PostgreSQL(`rebal_lead_test`) **610 passed, 1 skipped**, `alembic check`·업/다운그레이드, ruff(uvx)·OpenAPI 일치, 프론트 lint·typecheck·Vitest 72·build, E2E 10/10. 브라우저에서 버튼을 직접 누르는 E2E 는 없다 — 시험 환경에서 실패를 일으키려면 운영 코드에 시험용 장치를 넣어야 해서, API 시험과 화면 단위 시험으로 대신함.
 - 기존 DB 는 `uv run alembic upgrade head` 필요 (Docker 시연은 다시 빌드할 때 자동).
+
+### 실행 결과 안내: "참고" 구분 (2026-12-14)
+- 리뷰(15-2 1단계)에서 남긴 두 가지. 설정에 따른 정상 결과는 경고가 아니라 조용한 회색 "참고"(state `info`)로 보인다.
+  - 새 공시 0건으로 끝난 브리핑: "완료 · 새 공시 없음 — 결재할 문서는 없습니다". 연결 실패 종목이 함께 있으면 확인하지 못한 종목이 있으므로 노란 "일부 대체"로.
+  - 문장 생성(Claude)을 키 없이 쓰거나 설정으로 끈 경우: "완료 · 정해진 문장으로 작성". 키가 있는데 호출이 실패해 템플릿을 쓴 경우는 지금처럼 "일부는 대체 처리". 구분은 `llm.NOT_CONFIGURED`(자격 증명 없음 문장) 한 곳.
+- 시연·E2E 는 Claude 키가 없어 모든 문서에 노란 안내가 붙던 것이 회색 참고로 바뀐다.
+- **PR #13 CI 실패를 놓침**: 마지막에 시험 파일에 import 한 줄을 넣고 ruff 를 다시 돌리지 않아 lint(import 순서) 실패한 채 머지됐다. 시험은 로컬 SQLite·PostgreSQL 에서 통과했지만 CI 는 lint 단계에서 멈춰 시험까지 가지 않았다. 이 PR 에서 고침. 앞으로 PR 을 올린 뒤 CI 결과를 확인하고 알린다.
+- 확인: `tests/test_recovery.py` 19개, SQLite **611 passed, 2 skipped**, PostgreSQL **612 passed, 1 skipped**, ruff(uvx)·OpenAPI 일치, 프론트 lint·typecheck·Vitest 73·build, E2E 10/10.

@@ -30,6 +30,10 @@ class LLMResult:
     request_id: str = ""
 
 
+# 자격 증명이 없거나 일부러 끈 경우의 detail. 실행 결과 안내가 "실패"가 아니라 "꺼짐"으로 구분하는 데 쓴다
+NOT_CONFIGURED = "ANTHROPIC_API_KEY 없음 또는 REBAL_LLM_DISABLED=1"
+
+
 def _has_credentials() -> bool:
     load_dotenv(paths.root() / ".env", override=False)
     if os.environ.get("REBAL_LLM_DISABLED") == "1":
@@ -48,7 +52,7 @@ def model_name() -> str:
 def generate(system: str, user: str, schema: type[BaseModel]) -> LLMResult:
     model = model_name()
     if not _has_credentials():
-        return LLMResult(None, "no_credentials", "ANTHROPIC_API_KEY 없음 또는 REBAL_LLM_DISABLED=1", model)
+        return LLMResult(None, "no_credentials", NOT_CONFIGURED, model)
 
     import anthropic  # 자격 증명이 있을 때만 임포트 (테스트·오프라인 시연을 가볍게)
 
