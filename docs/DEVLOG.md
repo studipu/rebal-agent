@@ -824,3 +824,8 @@ uv run pytest -q
 - 팀 작업 DB 도 이제 `_test` 로 끝나야 한다 (예: `rebal_lead_test`).
 
 **확인**: SQLite **579 passed, 2 skipped**, PostgreSQL(`rebal_lead_test`) **580 passed, 1 skipped**, ruff·OpenAPI 일치, 프론트 lint·typecheck(demo 포함)·Vitest 61·build, E2E 10/10, `demo:record` 로 GIF 다시 만듦(4.3MB). compose 스모크는 실행 중인 시연 스택(8080)을 내리지 않으려고 로컬에서 돌리지 않음 → CI docker job 이 확인.
+
+### 로그인 화면 로고 맞추기 (2026-12-14)
+- 사용자가 Docker 시연에서 발견: 브랜드 마크를 바꿀 때(2026-12-11) 사이드바·탭 아이콘만 바뀌고 로그인 화면에는 예전 붉은 '결' 도장이 남아 있었다.
+- 로그인 화면도 같은 `favicon.svg` 마크를 쓰도록 수정 (꾸밈 그림이라 `alt=""`). 다시 어긋나지 않게 Vitest 1개 추가 — 예전 코드로 되돌리면 실패하는 것 확인. 시연 GIF 도 다시 녹화(로그아웃 뒤 로그인 화면이 잠깐 나옴).
+- 확인: 프론트 lint·typecheck·Vitest 62·build, E2E 10/10, 로그인 화면 스크린숏.
