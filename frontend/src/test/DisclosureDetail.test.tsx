@@ -8,7 +8,7 @@ const NO = "20261207000001";
 const disclosure = {
   rcept_no: NO, rcept_dt: "2026-12-07", corp_name: "가상전자", title: "유상증자결정", report_nm: "유상증자결정", corrected: false,
   flr_nm: "가상전자", rm: null, category: "rights_offering", category_name: "유상증자", importance: "high", classified_by: "rule",
-  url: `https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${NO}`, document_status: "ok", summary_status: null, summary_head: null,
+  url: `https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${NO}`, document_status: "ok", summary_status: null, summary_head: null, correction_of: null, corrected_by: [],
 };
 const doc = { n_blocks: 3, n_chars: 1234, sha256: "a".repeat(64), fetched_at: "2026-12-08T07:31:00" };
 const page = (over: object) => ({ disclosure, stock_code: "111110", document: doc, summary: null, blocks: [], next_offset: null, ...over });
@@ -103,5 +103,35 @@ describe("요약과 근거", () => {
       mockFetch({ [`GET /api/v1/disclosures/${NO}?offset=0`]: () => json(200, page({ disclosure: { ...disclosure, summary_status: st }, blocks: [table] })) });
       open();
       expect(await screen.findByRole("region", { name: "요약" })).toHaveTextContent(text);
+    });
+});
+
+describe("정정 관계", () => {
+  const ref = { rcept_no: "20261209000475", rcept_dt: "2026-12-09", title: "임원 보고서" };
+  const one = (d: object) => mockFetch({ [`GET /api/v1/disclosures/${NO}?offset=0`]: () => json(200, page({ disclosure: { ...disclosure, ...d } })) });
+
+  test("나중에 정정된 공시는 정정 전 내용이라고 알리고 정정 공시로 이어 준다", async () => {
+    one({ corrected_by: [ref, { ...ref, rcept_no: "20261209000400" }] });
+    open();
+    const note = await screen.findByRole("note");
+    expect(note).toHaveTextContent("이 공시는 나중에 정정되었습니다");
+    expect(note).toHaveTextContent("정정 2번");
+    expect(within(note).getByRole("link")).toHaveAttribute("href", `/disclosures/${ref.rcept_no}?fund=TEST`);
+  });
+
+  test("정정 공시는 원래 공시로 이어 준다", async () => {
+    one({ corrected: true, correction_of: { first_filed: "2026-12-09", original: ref, n_candidates: 1 } });
+    open();
+    expect(within(await screen.findByRole("note")).getByRole("link", { name: /임원 보고서/ })).toBeInTheDocument();
+  });
+
+  test.each([[2, "여러 건이라 하나로 정하지 않았습니다"], [0, "저장된 기간 밖이라"]])(
+    "원래 공시를 하나로 정할 수 없으면 날짜와 이유만 알린다 (후보 %i건)", async (n, text) => {
+      one({ corrected: true, correction_of: { first_filed: "2026-12-01", original: null, n_candidates: n } });
+      open();
+      const note = await screen.findByRole("note");
+      expect(note).toHaveTextContent("2026-12-01");
+      expect(note).toHaveTextContent(text);
+      expect(within(note).queryByRole("link")).toBeNull();
     });
 });

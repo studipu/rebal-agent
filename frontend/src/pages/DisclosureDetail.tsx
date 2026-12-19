@@ -89,6 +89,38 @@ function SummaryBox({ summary, picked, onPick }: { summary: DisclosureSummary; p
   );
 }
 
+/** 정정 관계: 원래 공시에는 "나중에 정정됨", 정정 공시에는 고친 원래 공시. 원래 공시는 원문의 최초제출일로 서버가 찾는다. */
+function CorrectionNote({ d, fund }: { d: DisclosureDocument["disclosure"]; fund: string | null }) {
+  const to = (no: string) => `/disclosures/${no}${fund ? `?fund=${encodeURIComponent(fund)}` : ""}`;
+  const by = d.corrected_by ?? [];
+  const latest = by[0];
+  if (latest) {
+    return (
+      <div className={cx(ui.notice, ui.caution, s.correction)} role="note">
+        <strong>이 공시는 나중에 정정되었습니다</strong>
+        <p>
+          아래 원문과 요약은 정정 전 내용입니다. 최근 정정 공시: <Link to={to(latest.rcept_no)}>{latest.rcept_dt} {latest.title}</Link>
+          {by.length > 1 && ` (정정 ${by.length}번)`}
+        </p>
+      </div>
+    );
+  }
+  const c = d.correction_of;
+  if (!c) return null;
+  return (
+    <div className={cx(ui.notice, s.correction)} role="note">
+      <strong>정정 공시입니다</strong>
+      <p>
+        {c.original ? (
+          <>원래 공시: <Link to={to(c.original.rcept_no)}>{c.original.rcept_dt} {c.original.title}</Link></>
+        ) : c.first_filed ? (
+          `원래 공시는 ${c.first_filed}에 낸 공시입니다. ${c.n_candidates > 1 ? "같은 날 같은 제목의 공시가 여러 건이라 하나로 정하지 않았습니다." : "저장된 기간 밖이라 연결하지 않았습니다."}`
+        ) : "원문에서 원래 공시의 제출일을 찾지 못했습니다."}
+      </p>
+    </div>
+  );
+}
+
 export function DisclosureDetail() {
   const { rceptNo = "" } = useParams();
   const [params] = useSearchParams();
@@ -143,6 +175,7 @@ export function DisclosureDetail() {
         {d.corrected && " · 정정 공시"} · 접수번호 {d.rcept_no}
       </p>
       <p><a className={cx(ui.btn, ui.secondary)} href={d.url} target="_blank" rel="noopener noreferrer">DART 원문 보기<span className={ui.srOnly}> (새 창)</span></a></p>
+      <CorrectionNote d={d} fund={fund} />
       {doc ? (
         <>
           <section aria-labelledby="h-sum" className={s.docWrap}>

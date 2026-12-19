@@ -44,3 +44,4 @@
 @media (max-width: 860px) {
   .sentences > li { padding: var(--s3); }
 }
+.correction { margin: var(--s4) 0 0; max-width: 960px; }

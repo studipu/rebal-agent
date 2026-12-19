@@ -73,6 +73,7 @@ function DisclosureList({ stockCode, name, fundId }: { stockCode: string; name: 
                 <span className={cx(s.imp, d.importance === "high" && s.high)}>{IMPORTANCE[d.importance]}</span>
                 {d.category_name}
                 {d.corrected && <span className={s.tag}>정정</span>}
+                {(d.corrected_by ?? []).length > 0 && <span className={s.tag}>나중에 정정됨</span>}
                 {d.flr_nm && d.flr_nm !== d.corp_name && <> · 제출 {d.flr_nm}</>}
                 {d.document_status !== "ok" && <span>저장된 원문 없음</span>}
                 <a href={d.url} target="_blank" rel="noopener noreferrer">

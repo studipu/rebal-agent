@@ -688,6 +688,23 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /**
+         * CorrectionOf
+         * @description 정정 공시가 고친 원래 공시. 원문의 최초제출일로 찾고, 하나로 정해질 때만 original 이 있다.
+         */
+        CorrectionOf: {
+            /**
+             * First Filed
+             * @description 원문에 적힌 정정대상 공시서류의 최초제출일
+             */
+            first_filed?: string | null;
+            /**
+             * N Candidates
+             * @description 같은 회사·제목·제출인으로 그날 낸 공시 수 (1 이 아니면 잇지 않음)
+             */
+            n_candidates: number;
+            original?: components["schemas"]["DisclosureRef"] | null;
+        };
         /** DecisionIn */
         DecisionIn: {
             /**
@@ -753,6 +770,15 @@ export interface components {
             positions: components["schemas"]["FundHolding"][];
             /** Source */
             source: string;
+        };
+        /** DisclosureRef */
+        DisclosureRef: {
+            /** Rcept Dt */
+            rcept_dt: string;
+            /** Rcept No */
+            rcept_no: string;
+            /** Title */
+            title: string;
         };
         /** DisclosureReviewIn */
         DisclosureReviewIn: {
@@ -1555,6 +1581,13 @@ export interface components {
             corp_name: string;
             /** Corrected */
             corrected: boolean;
+            /**
+             * Corrected By
+             * @description 이 공시를 고친 정정 공시, 최근 것부터
+             */
+            corrected_by?: components["schemas"]["DisclosureRef"][];
+            /** @description 정정 공시면 원래 공시 (원문을 저장한 공시만) */
+            correction_of?: components["schemas"]["CorrectionOf"] | null;
             /**
              * Document Status
              * @description 저장한 원문: ok / unavailable(DART 에 원문 파일 없음) / failed(해석 실패) / null(아직 받지 않음)

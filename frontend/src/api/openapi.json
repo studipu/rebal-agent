@@ -692,6 +692,43 @@
         "title": "ComplianceOut",
         "type": "object"
       },
+      "CorrectionOf": {
+        "description": "정정 공시가 고친 원래 공시. 원문의 최초제출일로 찾고, 하나로 정해질 때만 original 이 있다.",
+        "properties": {
+          "first_filed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "원문에 적힌 정정대상 공시서류의 최초제출일",
+            "title": "First Filed"
+          },
+          "n_candidates": {
+            "description": "같은 회사·제목·제출인으로 그날 낸 공시 수 (1 이 아니면 잇지 않음)",
+            "title": "N Candidates",
+            "type": "integer"
+          },
+          "original": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DisclosureRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "n_candidates"
+        ],
+        "title": "CorrectionOf",
+        "type": "object"
+      },
       "DecisionIn": {
         "properties": {
           "comment": {
@@ -917,6 +954,29 @@
           "positions"
         ],
         "title": "DisclosureFund",
+        "type": "object"
+      },
+      "DisclosureRef": {
+        "properties": {
+          "rcept_dt": {
+            "title": "Rcept Dt",
+            "type": "string"
+          },
+          "rcept_no": {
+            "title": "Rcept No",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rcept_no",
+          "rcept_dt",
+          "title"
+        ],
+        "title": "DisclosureRef",
         "type": "object"
       },
       "DisclosureReviewIn": {
@@ -3424,6 +3484,25 @@
           "corrected": {
             "title": "Corrected",
             "type": "boolean"
+          },
+          "corrected_by": {
+            "description": "이 공시를 고친 정정 공시, 최근 것부터",
+            "items": {
+              "$ref": "#/components/schemas/DisclosureRef"
+            },
+            "title": "Corrected By",
+            "type": "array"
+          },
+          "correction_of": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CorrectionOf"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "정정 공시면 원래 공시 (원문을 저장한 공시만)"
           },
           "document_status": {
             "anyOf": [

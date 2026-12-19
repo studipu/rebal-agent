@@ -9,6 +9,8 @@
    - 근거가 하나 이상 있고, 모든 구절이 원문의 그 자리에 글자 그대로 있다 (공백 차이만 허용, 숫자의 일부만 떼어 온 것은 불인정).
      자리 번호만 틀렸고 그 구절이 원문에 딱 한 곳이면 그 자리로 고친다. 여러 곳이면 어느 것인지 알 수 없으므로 버린다.
    - 문장에 나온 숫자가 모두 인용한 구절 안에 있다 ("1. 항목"의 번호는 세지 않는다).
+   - "변동이 없다·유지·동일" 같은 비교 문장은 숫자가 든 근거를 둘 이상(비교한 두 값) 인용한다.
+     값 하나만 보고 "변동 없음"이라고 쓰는 해석을 막는다 (실제 요약에서 나온 문제, 2026-12-19).
 4. 버린 문장이 있으면 이유를 알려 한 번 더 만들게 하고, 통과한 문장이 더 많은 쪽을 쓴다. 하나도 없으면 failed.
 
 검사가 보증하는 것은 "인용한 구절이 원문에 있다"와 "숫자를 지어내지 않았다"까지다. 해석이 맞는지는 사람이 원문에서 확인한다.
@@ -31,7 +33,7 @@ from . import document
 
 log = logging.getLogger("rebal.disclosure")
 
-PROMPT_VERSION = 1  # 프롬프트·검사 규칙을 바꾸면 올린다 → 다시 만든다
+PROMPT_VERSION = 2  # 프롬프트·검사 규칙을 바꾸면 올린다 → 다시 만든다 (2: 비교 문장은 두 값을 인용)
 PERIODIC = "periodic_report"  # disclosure_rules.yaml 의 정기보고서 범주 (사용자 결정 2026-12-15: 요약하지 않음)
 MAX_CHARS = 40_000
 LIMIT = 50  # 수집 한 번에 만들 요약 수 (비용 상한)
@@ -69,6 +71,8 @@ SYSTEM = f"""당신은 자산운용사 운용역을 위해 한국 상장사 공�
 - 문장마다 근거를 붙입니다. quote 는 그 자리의 글자를 그대로 옮깁니다. 표에서는 칸 하나의 글만 옮기고 여러 칸을 합치지 않습니다.
 - 숫자와 날짜는 원문에 적힌 그대로 씁니다. 반올림, 합산, 단위 환산(원 → 억원)을 하지 않습니다.
 - 단위는 원문 표의 단위(예: "단위: 백만원")를 확인해 씁니다.
+- "변동이 없다", "유지", "늘었다", "줄었다"처럼 두 값을 비교하는 문장은 비교한 두 값(예: 변동 전과 변동 후)을 모두 인용합니다.
+  원문에 값이 하나뿐이면 비교하는 말을 쓰지 말고 그 값만 씁니다.
 - 문장에 쓴 모든 숫자는 그 문장의 quote 안에 있어야 합니다.
 - 값이 적힌 칸을 인용하면 그 항목 이름은 화면이 자동으로 붙여 보여 줍니다. 항목 이름만 있는 칸은 따로 인용하지 않습니다."""
 
@@ -123,6 +127,10 @@ def locate(blocks: list[dict], ref: str, quote: str) -> dict | None:
     return {"ref": place, "quote": m.group(0), "start": m.start(), "end": m.end()}
 
 
+# 비교 문장: 값 하나로는 참·거짓을 알 수 없는 말
+NO_CHANGE = re.compile(r"(변동|변화|변함)\s*(이|은|은\s*)?\s*없|유지(되|됐|했|하|합)|(같|동일)(습니다|하|합|했)")
+
+
 def _numbers(quote: str) -> set:
     return {n for _, n in drafts.extract_numbers(re.sub(r"^\s*\d{1,2}[.)]\s*(?=\D)", "", quote))}
 
@@ -150,6 +158,10 @@ def verify(sentences: list[dict], blocks: list[dict]) -> tuple[list[dict], list[
         wrong = drafts.check_numbers(text, set().union(*(_numbers(e["quote"]) for e in found)))
         if wrong:
             bad.append(f"「{text[:60]}」 인용한 구절에 없는 숫자: {', '.join(wrong)}")
+            continue
+        if NO_CHANGE.search(text) and sum(1 for e in found if _numbers(e["quote"])) < 2:
+            bad.append(f"「{text[:60]}」 비교한 두 값을 모두 인용하지 않은 비교 문장 "
+                       "(변동 전·후 값을 함께 인용하거나 비교하는 말을 빼세요)")
             continue
         good.append({"text": text, "evidence": found})
     return good, bad
