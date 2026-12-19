@@ -1,5 +1,5 @@
-// README 시연 녹화 (F8): 작성자가 리밸런싱 주문을 만들고(진행 단계가 실시간으로 바뀜) → 본인은 결재할 수 없음을 확인 →
-// 공시 브리핑을 만들어 공시별로 검토하고 결재 요청 → 다른 승인자가 주문을 승인(도장).
+// README 시연 녹화 (F8, 2026-12-19 갱신): 작성자가 리밸런싱 주문을 만들고(진행 단계가 실시간으로 바뀜) → 본인은 결재할 수 없음을 확인 →
+// 펀드 공시에서 요약과 근거를 눌러 원문의 그 칸을 확인 → 다른 승인자가 주문을 승인(도장).
 //
 // 계정은 시드가 임시 폴더에 만든 가짜 계정이다. 로그인은 화면 입력 대신 API 로 해서(같은 브라우저 쿠키),
 // 녹화에 이메일·비밀번호 입력 장면이 나오지 않는다. 비밀번호는 화면·로그·파일 어디에도 내지 않는다.
@@ -84,26 +84,31 @@ test("README 시연 녹화", async ({ page, baseURL }) => {
   // 3. 펀드 공시: 보유 종목을 고르면 저장된 공시가 최신순으로
   await page.getByRole("navigation", { name: "주 메뉴" }).getByRole("link", { name: "펀드 공시" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "펀드 공시" })).toBeVisible();
-  await caption(page, "④ 매일 저장해 둔 공시를 펀드 보유 종목별로, 최신순으로 (가짜 DART)");
+  await caption(page, "④ 매일 저장해 둔 공시를 펀드 보유 종목별로, 최신순으로 (가짜 DART, 가짜 요약)");
   await pause(page, 1800);
-  await page.getByRole("tablist", { name: "보유 종목" }).getByRole("tab", { name: /가상바이오/ }).click();
-  await expect(page.getByRole("list", { name: "가상바이오 공시, 최신순" })).toBeVisible();
-  await caption(page, "⑤ 제목을 누르면 DART 원문이 새 창으로");
-  await pause(page, 1800);
+  await page.getByRole("link", { name: "유상증자결정", exact: true }).click();
+  const summary = page.getByRole("region", { name: "요약" });
+  await expect(summary).toBeVisible();
+  await caption(page, "⑤ 요약 문장마다 원문 근거 — 근거를 확인하지 못한 문장은 코드가 뺀다");
+  await pause(page, 2000);
+  await summary.getByRole("button", { name: /1,000,000/ }).click();
+  await expect(page.getByRole("region", { name: "저장된 원문" }).locator("mark")).toBeVisible();
+  await caption(page, "⑥ 근거를 누르면 저장된 원문의 그 칸으로");
+  await pause(page, 2200);
 
   // 4. 다른 승인자: 주문 승인 → 도장
   await page.getByRole("button", { name: "로그아웃" }).click();
   await expect(page.getByRole("heading", { name: "결재 데스크 로그인" })).toBeVisible();
   await signIn(page, "approver1", base);
-  await caption(page, "⑥ 다른 승인자의 결재함");
+  await caption(page, "⑦ 다른 승인자의 결재함");
   await pause(page, 1600);
   await page.goto(runPath);
   const panel = page.getByRole("complementary", { name: "결재" });
   await expect(panel.getByRole("button", { name: "승인" })).toBeVisible();
-  await caption(page, "⑦ 승인자가 원문을 확인하고 승인");
+  await caption(page, "⑧ 승인자가 원문을 확인하고 승인");
   await pause(page, 1500);
   await panel.getByRole("button", { name: "승인" }).click();
   await expect(panel.getByRole("img", { name: /승인$/ })).toBeVisible();
-  await caption(page, "⑧ 승인 도장 — 이제 보관함으로 내보낼 수 있다 (실제 발송은 사람이)");
+  await caption(page, "⑨ 승인 도장 — 이제 보관함으로 내보낼 수 있다 (실제 발송은 사람이)");
   await pause(page, 2600);
 });

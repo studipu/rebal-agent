@@ -85,9 +85,16 @@ def _corp_zip() -> bytes:
 
 
 def _document_zip(rcept_no: str) -> bytes:
-    """가상 공시 원문. 첫 회사는 HTML(거래소 공시 모양), 둘째 회사는 DART XML 모양."""
+    """가상 공시 원문. 회사별 첫 공시(수치가 있는 중요 공시)만 표가 있는 원문: 첫 회사는 HTML(거래소 공시 모양),
+    둘째 회사는 DART XML 모양. 나머지 공시는 제목 한 줄짜리 원문 (공시마다 원문이 달라야 요약도 달라진다)."""
+    corp = "9900000" + rcept_no[9]
+    seq = int(rcept_no[-4:])
     html = rcept_no[9] == "1"
-    if html:
+    if seq != 1:
+        title = DISCLOSURES[corp][seq - 1][0]
+        body = (f'<html><body><div class="xforms_title"><span>{title}</span></div>'
+                "<p>가상 회사의 시험용 원문입니다.</p></body></html>")
+    elif html:
         body = ('<html><head><title>x</title></head><body><div class="xforms_title"><span>유상증자 결정</span></div>'
                 '<table><tr><td rowspan="2">1. 신주의 종류와 수</td><td>보통주식 (주)</td><td>1,000,000</td></tr>'
                 '<tr><td>기타주식 (주)</td><td>-</td></tr></table>'
