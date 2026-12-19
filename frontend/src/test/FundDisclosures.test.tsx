@@ -16,7 +16,7 @@ const status = { last: ingest, last_success: ingest, n_stored: 5, stored_from: "
 const item = (no: string, title: string, extra = {}) => ({
   rcept_no: no, rcept_dt: `${no.slice(0, 4)}-${no.slice(4, 6)}-${no.slice(6, 8)}`, corp_name: "가상전자", title,
   report_nm: title, corrected: false, flr_nm: "가상전자", rm: null, category: "other", category_name: "기타",
-  importance: "low", classified_by: "rule", document_status: "ok", summary_status: null, summary_head: null, url: `https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${no}`, ...extra,
+  importance: "low", classified_by: "rule", document_status: "ok", summary_status: null, summary_head: null, correction_of: null, corrected_by: [], url: `https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${no}`, ...extra,
 });
 
 function server(over: Record<string, () => Response> = {}) {
@@ -27,7 +27,7 @@ function server(over: Record<string, () => Response> = {}) {
       "111110": { corp_code: "1", corp_name: "가상전자", market: "유가증권", sector_code: "26", sector_name: "전자부품·컴퓨터·영상·음향·통신장비 제조업", induty_code: "264" },
     }),
     "GET /api/v1/disclosures?stock_code=111110&limit=30": () => json(200, { stock_code: "111110", next_before: "20261207000001", items: [
-      item("20261208000003", "단일판매ㆍ공급계약체결", { corrected: true, category_name: "공급계약", importance: "medium" }),
+      item("20261208000003", "단일판매ㆍ공급계약체결", { corrected: true, corrected_by: [{ rcept_no: "20261209000001", rcept_dt: "2026-12-09", title: "단일판매ㆍ공급계약체결" }], category_name: "공급계약", importance: "medium" }),
       item("20261207000002", "유상증자결정", { category_name: "유상증자", importance: "high", summary_status: "ok", summary_head: "보통주식 1,000,000주를 새로 발행합니다." }),
     ] }),
     "GET /api/v1/disclosures?stock_code=111110&limit=30&before=20261207000001": () => json(200, { stock_code: "111110", next_before: null, items: [
@@ -48,6 +48,8 @@ test("첫 종목의 공시가 최신순으로, 원문 링크·분류·정정 표
     expect.stringContaining("2026-12-07유상증자결정"),
   ]);
   expect(rows[0]).toHaveTextContent("정정");
+  expect(rows[0]).toHaveTextContent("나중에 정정됨");
+  expect(rows[1]).not.toHaveTextContent("나중에 정정됨");
   expect(rows[1]).toHaveTextContent("중요유상증자");
   // 제목 → 앱 안의 저장된 원문, 옆의 "DART 원문" → DART 사이트 새 창
   expect(within(rows[1]!).getByRole("link", { name: "유상증자결정" })).toHaveAttribute("href", "/disclosures/20261207000002?fund=TEST");

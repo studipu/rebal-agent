@@ -707,3 +707,19 @@ QA 시나리오 문서를 따로 만들지 않고, 위험마다 시험 위치를
 | 시점 | SQLite | PostgreSQL | Vitest | E2E |
 |---|---|---|---|---|
 | 공시 요약 3단계 | 680 passed, 2 skipped | 681 passed, 1 skipped | 88 | 12/12 |
+
+## 17. 요약 품질: 비교 문장, 정정 공시 (2026-12-19)
+
+| 위험 | 시험 (`test_disclosure_corrections.py`, Vitest) |
+|---|---|
+| 값 하나로 "변동 없음·같다"를 쓴다 (실제 요약에서 나옴) | `test_comparison_needs_both_values` |
+| 정정 공시 원문의 최초제출일을 못 읽는다 (옆 칸, 점·하이픈 날짜, 없는 날짜) | `test_first_filed_date_is_read_from_the_correction` |
+| 엉뚱한 공시를 원래 공시로 잇는다 (다른 날, 다른 제출인·제목, 후보 여럿) | `test_correction_and_original_are_linked_both_ways`, `test_ambiguous_or_missing_originals_are_not_linked`, `test_other_filer_or_title_is_not_the_original` |
+| 원문이 없는 정정 공시를 추측으로 잇는다 | `test_correction_without_stored_document_has_no_link` |
+| 화면이 정정 관계를 안 보여 준다 | Vitest `DisclosureDetail` "정정 관계" 4개, `FundDisclosures` "나중에 정정됨" |
+
+| 시점 | SQLite | PostgreSQL | Vitest | E2E |
+|---|---|---|---|---|
+| 요약 품질 | 693 passed, 2 skipped | 694 passed, 1 skipped | 92 | 12/12 |
+
+남은 위험: 원래 공시가 저장 기간 밖이거나 후보가 여럿이면 잇지 않는다. 정정 공시가 원문 없이(펀드 밖 종목) 저장되면 관계를 알 수 없다.

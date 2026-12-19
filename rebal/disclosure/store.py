@@ -24,7 +24,7 @@ from sqlalchemy import and_, false, func, or_, select, true
 
 from ..db.models import Company, Disclosure, DisclosureDocument, DisclosureIngest, DisclosureSummary
 from ..db.session import session_scope
-from . import classify, dart, document, portfolios, sectors, summary
+from . import classify, corrections, dart, document, portfolios, sectors, summary
 
 log = logging.getLogger("rebal.disclosure")
 
@@ -342,14 +342,15 @@ def _category_names() -> dict[str, str]:
 
 
 def _item(r: Disclosure, names: dict[str, str], document_status: str | None, n_chars: int | None,
-          sm: DisclosureSummary | None) -> dict:
+          sm: DisclosureSummary | None, links: tuple[dict, dict] = ({}, {})) -> dict:
     return {"rcept_no": r.rcept_no, "rcept_dt": r.rcept_dt.isoformat(), "corp_name": r.corp_name,
             "title": r.title, "report_nm": r.report_nm, "corrected": r.corrected, "flr_nm": r.flr_nm,
             "rm": r.rm, "category": r.category, "category_name": names.get(r.category, r.category),
             "importance": r.importance, "classified_by": r.classified_by,
             "url": dart.viewer_url(r.rcept_no), "document_status": document_status,
             "summary_status": summary.status_of(r.category, document_status, n_chars, sm),
-            "summary_head": sm.sentences[0]["text"] if sm and sm.sentences else None}
+            "summary_head": sm.sentences[0]["text"] if sm and sm.sentences else None,
+            "correction_of": links[0].get(r.rcept_no), "corrected_by": links[1].get(r.rcept_no, [])}
 
 
 def for_stock(stock_code: str, limit: int = 50, before: str | None = None) -> dict:
@@ -369,7 +370,8 @@ def for_stock(stock_code: str, limit: int = 50, before: str | None = None) -> di
             q = q.where(or_(Disclosure.rcept_dt < cur.rcept_dt,
                             and_(Disclosure.rcept_dt == cur.rcept_dt, Disclosure.rcept_no < before)))
         rows = s.execute(q.order_by(Disclosure.rcept_dt.desc(), Disclosure.rcept_no.desc()).limit(limit + 1)).all()
-        items = [_item(r, names, st, n, summary.valid(sm, sha, pv)) for r, st, n, sha, pv, sm in rows[:limit]]
+        links = corrections.links(s, stock_code)
+        items = [_item(r, names, st, n, summary.valid(sm, sha, pv), links) for r, st, n, sha, pv, sm in rows[:limit]]
     return {"stock_code": stock_code, "items": items,
             "next_before": items[-1]["rcept_no"] if len(rows) > limit else None}
 
@@ -383,7 +385,8 @@ def document_page(rcept_no: str, offset: int = 0, limit: int = 200) -> dict:
         d = s.get(DisclosureDocument, rcept_no)
         ok = d is not None and d.status == "ok"
         sm = summary.valid(s.get(DisclosureSummary, rcept_no), d.raw_sha256, d.parser_version) if ok else None
-        return {"disclosure": _item(r, _category_names(), d.status if d else None, d.n_chars if d else None, sm),
+        links = corrections.links(s, r.stock_code)
+        return {"disclosure": _item(r, _category_names(), d.status if d else None, d.n_chars if d else None, sm, links),
                 "stock_code": r.stock_code,
                 "summary": summary.view(sm, d.blocks) if sm and sm.status == "ok" else None,
                 "document": {"n_blocks": d.n_blocks, "n_chars": d.n_chars, "sha256": d.raw_sha256,

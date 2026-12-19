@@ -43,6 +43,20 @@ class CompanyInfo(BaseModel):
     induty_code: str | None = None
 
 
+class DisclosureRef(BaseModel):
+    rcept_no: str
+    rcept_dt: str
+    title: str
+
+
+class CorrectionOf(BaseModel):
+    """정정 공시가 고친 원래 공시. 원문의 최초제출일로 찾고, 하나로 정해질 때만 original 이 있다."""
+
+    first_filed: str | None = Field(None, description="원문에 적힌 정정대상 공시서류의 최초제출일")
+    original: DisclosureRef | None = None
+    n_candidates: int = Field(description="같은 회사·제목·제출인으로 그날 낸 공시 수 (1 이 아니면 잇지 않음)")
+
+
 class StoredDisclosure(BaseModel):
     rcept_no: str
     rcept_dt: str
@@ -62,6 +76,8 @@ class StoredDisclosure(BaseModel):
     summary_status: Literal["ok", "failed", "periodic", "too_long"] | None = Field(
         None, description="요약: ok / failed(근거를 확인하지 못함) / periodic(정기보고서라 안 함) / too_long / null(아직)")
     summary_head: str | None = Field(None, description="요약 첫 문장")
+    correction_of: CorrectionOf | None = Field(None, description="정정 공시면 원래 공시 (원문을 저장한 공시만)")
+    corrected_by: list[DisclosureRef] = Field(default_factory=list, description="이 공시를 고친 정정 공시, 최근 것부터")
 
 
 class StockDisclosures(BaseModel):
