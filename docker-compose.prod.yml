@@ -1,0 +1,62 @@
+# 공개 시연 서버용 덧씌우기 (배포 계획 2단계, docs/deploy.md). 기본 docker-compose.yml 위에 얹어 쓴다.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# 기본 구성과 다른 점
+#   - 맨 앞에 caddy(HTTPS)를 두고 80·443 만 연다. db(5432)·web(8080) 은 서버 밖으로 열지 않는다.
+#   - 공개 시연 모드: 둘러보기 전용, 쓰기·토큰 차단, 쿠키 Secure, 요약 월 토큰 상한 (docs/deploy_plan.md 3장).
+#   - DB 비밀번호를 .env 의 REBAL_DB_PASSWORD 로 (기본 구성의 rebal 은 로컬 개발용).
+#
+# 필요한 값 (.env, 예시는 .env.prod.example): REBAL_DOMAIN, REBAL_DB_PASSWORD, DART_API_KEY, ANTHROPIC_API_KEY
+# 없으면 시작하지 않는다 (${...:?} — 빈 값으로 공개되는 일을 막는다).
+
+x-public-env: &public-env
+  REBAL_DATABASE_URL: postgresql+psycopg://rebal:${REBAL_DB_PASSWORD:?REBAL_DB_PASSWORD 를 .env 에 넣으세요}@db:5432/rebal_demo
+  REBAL_PUBLIC_DEMO: "1"
+  REBAL_COOKIE_SECURE: "1"
+  REBAL_PUBLIC_ORIGINS: https://${REBAL_DOMAIN:?REBAL_DOMAIN 을 .env 에 넣으세요}
+  REBAL_GUEST_EMAIL: ${REBAL_GUEST_EMAIL:-yeollam@demo.local}
+  # 한 달 요약 토큰 상한 (입력+출력). 기본 1,000,000 ≈ 월 몇 달러. Claude Console 의 월 한도와 함께 쓴다
+  REBAL_LLM_MONTHLY_TOKEN_CAP: ${REBAL_LLM_MONTHLY_TOKEN_CAP:-1000000}
+
+services:
+  db:
+    ports: !reset []
+    environment:
+      POSTGRES_PASSWORD: ${REBAL_DB_PASSWORD:?REBAL_DB_PASSWORD 를 .env 에 넣으세요}
+
+  api:
+    environment: *public-env
+
+  worker:
+    environment: *public-env
+
+  web:
+    ports: !reset []
+
+  caddy:
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0   # caddy v2.11.9 고정
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE   # 80·443 에 열려면 필요
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"      # HTTP/3
+    environment:
+      REBAL_DOMAIN: ${REBAL_DOMAIN:?REBAL_DOMAIN 을 .env 에 넣으세요}
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data       # 받은 인증서 (지우면 다시 받는다 — 발급 횟수 제한이 있으니 지우지 않는다)
+      - caddy_config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:

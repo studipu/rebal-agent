@@ -1,0 +1,20 @@
+# 공개 시연 서버의 맨 앞 (docker-compose.prod.yml 의 caddy). HTTPS 인증서를 Let's Encrypt 에서 자동으로 받고 갱신한다.
+#
+#   http://도메인  → https 로 보냄 (Caddy 기본)
+#   https://도메인 → web(nginx):8080 으로 넘김. 화면·API·요청 횟수 제한은 nginx 와 앱이 맡는다.
+#
+# REBAL_DOMAIN: 서버를 가리키는 도메인 (.env). DNS 가 이 서버 IP 를 가리켜야 인증서가 나온다.
+# 로컬에서 시험할 때는 REBAL_DOMAIN=localhost → Caddy 가 자체 인증서를 쓴다 (브라우저 경고는 정상).
+
+{$REBAL_DOMAIN} {
+	# HTTPS 로만 접속하라고 브라우저에 알림 (1년). 쿠키 Secure 와 함께 http 로 새는 것을 막는다
+	header Strict-Transport-Security "max-age=31536000"
+	header -Server
+
+	reverse_proxy web:8080 {
+		# nginx·앱의 Host 검사는 127.0.0.1·localhost 기준 → 그 이름으로 넘긴다.
+		# 브라우저가 보낸 Origin(https://도메인)은 그대로 가고, 앱이 REBAL_PUBLIC_ORIGINS 와 비교한다
+		header_up Host 127.0.0.1
+		# Caddy 는 X-Forwarded-For 에 실제 접속자 IP 를 적는다 (밖에서 보낸 값은 믿지 않음) → nginx 가 그 IP 로 횟수를 센다
+	}
+}
