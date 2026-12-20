@@ -12,7 +12,50 @@ const LoginForm = z.object({
   password: z.string().min(1, "비밀번호를 적어 주세요."),
 });
 
+/** 공개 시연: 비밀번호 없이 열람자로 둘러보기. 실행·결재는 서버가 막는다. */
+function GuestEntry() {
+  const { guestLogin, notice } = useAuth();
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function enter() {
+    setErr("");
+    setBusy(true);
+    try {
+      await guestLogin();
+    } catch (ex) {
+      setErr((ex as Error).message);
+      setBusy(false);
+    }
+  }
+  return (
+    <div className={s.wrap}>
+      <section className={s.sheet} aria-labelledby="login-title">
+        <div className={s.head}>
+          <img className={s.mark} src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" width="36" height="36" />
+          <div>
+            <p className={s.kicker}>rebal 운용 업무 · 공개 시연</p>
+            <h1 className={s.title} id="login-title">결재 데스크 둘러보기</h1>
+          </div>
+        </div>
+        {notice && <p className={s.note} role="status">{notice}</p>}
+        <p>
+          펀드 보유 종목의 실제 DART 공시를 매일 받아, 원문과 AI 요약을 문장별 근거와 함께 보여 줍니다.
+          리밸런싱 주문 초안과 사람의 결재 기록도 볼 수 있습니다.
+        </p>
+        {err && <p className={s.err} role="alert">{err}</p>}
+        <button type="button" className={cx(ui.btn, s.submit)} disabled={busy} aria-busy={busy} onClick={() => void enter()}>둘러보기</button>
+        <p className={s.foot}>읽기 전용입니다. 실행·결재·내보내기는 막혀 있습니다. 펀드 보유 수량과 주문 데이터는 가상이고, 공시는 실제 DART 공개 정보입니다.</p>
+      </section>
+    </div>
+  );
+}
+
 export function Login() {
+  const { publicDemo } = useAuth();
+  return publicDemo ? <GuestEntry /> : <PasswordLogin />;
+}
+
+function PasswordLogin() {
   const { login, notice } = useAuth();
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);

@@ -165,6 +165,8 @@ jobs:
         run: npx playwright install-deps chromium
       - name: E2E 시험
         run: npm run e2e
+      - name: E2E 시험 (공개 시연 모드)
+        run: npm run e2e:public
       # 실패했을 때만 보고서와 스크린숏을 올린다 (경로를 하나씩 적음).
       # - 가짜 계정 파일(e2e_accounts.json)은 OS 임시 폴더에 있어 업로드 경로 밖이다.
       # - CI 에서는 trace 를 끈다 (playwright.config.ts) → 입력값·요청 본문이 남지 않는다. 올라가는 것은 스크린숏과 보고서뿐.

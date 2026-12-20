@@ -7,6 +7,7 @@ import { vi } from "vitest";
 import { TestAuthProvider } from "../auth/AuthContext";
 import { ToastProvider } from "../components/common";
 import type { User } from "../api/types";
+import type { AuthState } from "../auth/context";
 
 export const json = (status: number, body: unknown, type = "application/json") =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": type } });
@@ -32,12 +33,12 @@ export const users = {
   viewer: { id: 3, name: "최열람", email: "v@example.test", role: "viewer", role_label: "열람자", is_service: false, permissions: ["view"] },
 } satisfies Record<string, User>;
 
-export function renderApp(ui: ReactElement, { user = users.approver, route = "/" }: { user?: User | null; route?: string } = {}) {
+export function renderApp(ui: ReactElement, { user = users.approver, route = "/", auth = {} }: { user?: User | null; route?: string; auth?: Partial<AuthState> } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const utils = render(
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={[route]}>
-        <TestAuthProvider value={{ user }}>
+        <TestAuthProvider value={{ user, ...auth }}>
           <ToastProvider>{ui}</ToastProvider>
         </TestAuthProvider>
       </MemoryRouter>

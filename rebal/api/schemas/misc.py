@@ -19,6 +19,10 @@ class LoginOut(BaseModel):
     csrf: str
 
 
+class AuthModeOut(BaseModel):
+    public_demo: bool
+
+
 class MeOut(BaseModel):
     user: UserOut
     csrf: str | None = None

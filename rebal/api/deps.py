@@ -16,13 +16,26 @@ from dataclasses import dataclass
 
 from fastapi import HTTPException, Request
 
-from ..auth import accounts, policy
+from ..auth import accounts, policy, public_demo
 from ..auth.principal import Principal
 
 COOKIE = "rebal_session"
 # 받아 줄 Host 헤더. 127.0.0.1 로만 열어도, 공격자 도메인을 127.0.0.1 로 돌려 대는 공격(DNS rebinding)은
 # Host 가 evil.example 로 온다 → TrustedHostMiddleware 가 400 으로 거절. (테스트는 base_url 을 http://127.0.0.1:8765 로 둔다)
-ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
+LOCAL_HOSTS = ["127.0.0.1", "localhost"]
+
+
+def allowed_hosts() -> list[str]:
+    """받아 줄 Host: 이 컴퓨터 + REBAL_PUBLIC_ORIGINS 에 적은 공개 주소의 호스트 (공개 시연 배포용).
+    공개 주소를 적지 않으면 지금처럼 이 컴퓨터만."""
+    from urllib.parse import urlsplit
+
+    raw = os.environ.get("REBAL_PUBLIC_ORIGINS", "")
+    public = [h for o in raw.split(",") if (h := (urlsplit(o.strip()).hostname or "").lower())]
+    return LOCAL_HOSTS + [h for h in public if h not in LOCAL_HOSTS]
+
+
+ALLOWED_HOSTS = allowed_hosts()  # 서버를 켤 때 한 번 정한다 (TrustedHostMiddleware)
 
 
 @dataclass
@@ -40,6 +53,8 @@ class Auth:
 def authenticate(request: Request) -> Auth | None:
     h = request.headers.get("authorization", "")
     if h.lower().startswith("bearer "):
+        if public_demo.enabled():
+            raise HTTPException(403, "공개 시연에서는 API 토큰(에이전트)을 받지 않습니다.")
         p = accounts.token_principal(h[7:].strip())
         return Auth(p, "token") if p else None
     found = accounts.session_principal(request.cookies.get(COOKIE))
@@ -90,6 +105,8 @@ def writer(request: Request) -> Auth:
         # bytes 로 비교: 문자열 compare_digest 는 한글 같은 비ASCII 문자가 오면 오류(500)를 낸다
         if not secrets.compare_digest(sent.encode("utf-8", "surrogateescape"), (a.csrf or "").encode()):
             raise HTTPException(403, "화면에서 보낸 요청이 아닙니다. 페이지를 새로 고친 뒤 다시 시도하세요.")
+    if public_demo.enabled() and request.url.path not in public_demo.ALLOWED_WRITES:
+        raise HTTPException(403, public_demo.READ_ONLY)
     return a
 
 

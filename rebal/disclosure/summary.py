@@ -224,6 +224,39 @@ def _todo(limit: int | None = None) -> list[str]:
         return list(ses.scalars(q.limit(limit) if limit else q))
 
 
+def monthly_token_cap() -> int | None:
+    """한 달에 요약에 쓸 토큰 상한 (입력+출력). REBAL_LLM_MONTHLY_TOKEN_CAP, 없거나 0 이면 None(상한 없음).
+    숫자가 아니면 0 (바로 멈춤).
+    공개 시연처럼 비용을 미리 묶어 두고 싶을 때. Claude Console 의 사용 한도와 함께 쓴다 (이쪽은 앱 안의 한 겹)."""
+    import os
+
+    from dotenv import load_dotenv
+
+    from ..core import paths
+
+    load_dotenv(paths.root() / ".env", override=False)
+    raw = os.environ.get("REBAL_LLM_MONTHLY_TOKEN_CAP", "").strip().replace(",", "").replace("_", "")
+    try:
+        cap = int(raw) if raw else 0
+    except ValueError:
+        log.warning("REBAL_LLM_MONTHLY_TOKEN_CAP 값이 숫자가 아님: %r → 요약을 멈춤", raw)
+        return 0  # 잘못 적은 상한을 "상한 없음"으로 읽어 비용이 새지 않게: 상한 0 = 바로 멈춤
+    return cap if cap > 0 else None
+
+
+def tokens_this_month() -> int:
+    """이번 달(한국 시각) 요약에 쓴 토큰 (저장된 요약의 입력+출력).
+    다시 만든 요약은 마지막 것만 남아 있어 실제보다 적을 수 있다 → Claude Console 의 사용 한도를 함께 건다."""
+    from sqlalchemy import func
+
+    from .store import _now
+
+    start = _now().replace(day=1, hour=0, minute=0, second=0)
+    with session_scope() as s:
+        return s.scalar(select(func.coalesce(func.sum(DisclosureSummary.input_tokens + DisclosureSummary.output_tokens), 0))
+                        .where(DisclosureSummary.created_at >= start)) or 0
+
+
 def fill_summaries(llm_fn=None, limit: int = LIMIT) -> tuple[int, int, str | None]:
     """요약이 없는 펀드 종목 공시를 최근 것부터 요약한다. 반환: (만든 수, 남은 수, 멈춘 이유).
     Claude 키가 없거나 꺼 둔 것은 오류가 아니다 (이유 없이 0건). 화면에는 원문만 나온다."""
@@ -234,7 +267,11 @@ def fill_summaries(llm_fn=None, limit: int = LIMIT) -> tuple[int, int, str | Non
     made, stop = 0, None
     if llm_fn is None and not llm._has_credentials():
         return 0, len(_todo()), None
+    cap = monthly_token_cap()
     for no in _todo(limit):
+        if cap is not None and tokens_this_month() >= cap:
+            stop = f"이번 달 요약 토큰 한도({cap:,})에 닿아 멈춤 — 다음 달에 이어서 (REBAL_LLM_MONTHLY_TOKEN_CAP)"
+            break
         with session_scope() as s:
             r, d = s.get(Disclosure, no), s.get(DisclosureDocument, no)
             title, corp, blocks = r.title, r.corp_name, d.blocks

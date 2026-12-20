@@ -44,6 +44,8 @@ export function serverEnv(home: string): Record<string, string> {
     // 단계 하나하나의 "진행 중" 상태가 합쳐지지 않고 화면에 보인다 → 기본 800ms. CI 는 1000 을 준다.
     REBAL_E2E_STEP_DELAY_MS: process.env.REBAL_E2E_STEP_DELAY_MS ?? "800",
     ...(process.env.E2E_DATABASE_URL ? { REBAL_DATABASE_URL: process.env.E2E_DATABASE_URL } : {}),
+    // 공개 시연 모드로 띄우기 (npm run e2e:public). 둘러보기는 시드의 가짜 열람자 계정
+    ...(process.env.E2E_PUBLIC_DEMO === "1" ? { REBAL_PUBLIC_DEMO: "1", REBAL_GUEST_EMAIL: "viewer@e2e.test" } : {}),
     PYTHONUNBUFFERED: "1",
   };
 }

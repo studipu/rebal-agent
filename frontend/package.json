@@ -13,6 +13,7 @@
     "gen:fonts": "node scripts/gen-fonts.mjs",
     "lint": "eslint .",
     "e2e": "playwright test",
+    "e2e:public": "E2E_PUBLIC_DEMO=1 playwright test",
     "demo:record": "rm -rf demo/out && playwright test -c demo/playwright.config.ts && node demo/to-gif.mjs"
   },
   "dependencies": {

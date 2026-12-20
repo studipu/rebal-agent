@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, post, setCsrf, setUnauthorizedHandler } from "../api/client";
-import type { LoginOut, Me, User } from "../api/types";
+import type { AuthMode, LoginOut, Me, User } from "../api/types";
 import { Ctx, type AuthState } from "./context";
 
 
@@ -16,6 +16,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [notice, setNotice] = useState("");
   const [loggedOut, setLoggedOut] = useState(false);
   const [lastUserId, setLastUserId] = useState<number | null>(null);
+  const [publicDemo, setPublicDemo] = useState(false);
 
   // 지금 로그인한 사람 (401 처리 함수가 화면 그리기와 상관없이 읽는다). 그리기 중에는 바꾸지 않고 그린 뒤에 맞춘다
   const userRef = useRef<User | null>(null);
@@ -41,6 +42,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUnauthorizedHandler(() => {
       if (userRef.current) clear("로그인이 끝났습니다. 다시 로그인해 주세요.");
     });
+    // 공개 시연 여부 (로그인 없이 묻는다). 실패하면 일반 모드로 본다 — 막는 것은 어차피 서버다
+    api<AuthMode>("/auth/mode").then((m) => setPublicDemo(m.public_demo)).catch(() => {});
     api<Me>("/auth/me")
       .then((r) => {
         setCsrf(r.csrf ?? null);
@@ -55,6 +58,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(async (email: string, password: string) => {
     const r = await post<LoginOut>("/auth/login", { email, password });
+    setCsrf(r.csrf);
+    setNotice("");
+    setLoggedOut(false);
+    setUser(r.user);
+  }, []);
+
+  const guestLogin = useCallback(async () => {
+    const r = await post<LoginOut>("/auth/guest");
     setCsrf(r.csrf);
     setNotice("");
     setLoggedOut(false);
@@ -81,11 +92,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       lastUserId,
       login,
       logout,
+      publicDemo,
+      guestLogin,
       can,
       // 실행 권한은 업무 종류별(run:rebalancing, run:disclosure). 묶음 권한 run 이 있으면 둘 다.
       canRun: (kind) => can("run") || can(`run:${kind}`),
     };
-  }, [user, ready, notice, loggedOut, lastUserId, login, logout]);
+  }, [user, ready, notice, loggedOut, lastUserId, login, logout, publicDemo, guestLogin]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
@@ -102,6 +115,8 @@ export function TestAuthProvider({ value, children }: { value: Partial<AuthState
     lastUserId: null,
     login: async () => {},
     logout: async () => {},
+    publicDemo: false,
+    guestLogin: async () => {},
     can,
     canRun: (kind) => can("run") || can(`run:${kind}`),
     ...value,

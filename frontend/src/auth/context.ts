@@ -10,6 +10,8 @@ export type AuthState = {
   lastUserId: number | null; // 로그인이 끝나기 전 사람 (다른 사람이 다시 로그인하면 "보던 화면"으로 보내지 않으려고)
   login: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
+  publicDemo: boolean;     // 공개 시연(둘러보기 전용) 서버인가 — 서버의 /auth/mode
+  guestLogin: () => Promise<void>;
   can: (perm: string) => boolean;
   canRun: (kind: "rebalancing" | "disclosure") => boolean;
 };
