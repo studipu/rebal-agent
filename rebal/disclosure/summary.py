@@ -209,8 +209,8 @@ def summarize(title: str, corp_name: str, blocks: list[dict], llm_fn=None) -> di
 # ---------------- 저장 ----------------
 
 def _todo(limit: int | None = None) -> list[str]:
-    """요약할 공시 (최근 것부터): 요약이 없거나, 옛 규칙 또는 달라진 원문으로 만든 것."""
-    from .store import fund_stock_codes
+    """요약할 공시 (최근 것부터): 요약이 없거나, 옛 규칙 또는 달라진 원문으로 만든 것. 과거 이력은 하지 않는다 (최근 30일만)."""
+    from .store import fund_stock_codes, recent_cutoff
 
     s, d = DisclosureSummary, DisclosureDocument
     same_document = and_(s.doc_sha256 == d.raw_sha256, s.parser_version == d.parser_version)
@@ -221,6 +221,9 @@ def _todo(limit: int | None = None) -> list[str]:
                 or_(s.rcept_no.is_(None), s.prompt_version < PROMPT_VERSION, not_(same_document)))
          .order_by(Disclosure.rcept_dt.desc(), Disclosure.rcept_no.desc()))
     with session_scope() as ses:
+        cutoff = recent_cutoff(ses)
+        if cutoff:
+            q = q.where(Disclosure.rcept_dt >= cutoff)
         return list(ses.scalars(q.limit(limit) if limit else q))
 
 

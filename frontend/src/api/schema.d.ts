@@ -734,6 +734,30 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** CorrectionDiff */
+        CorrectionDiff: {
+            /** Items */
+            items: components["schemas"]["CorrectionItem"][];
+            /** Reason */
+            reason?: string | null;
+        };
+        /** CorrectionItem */
+        CorrectionItem: {
+            /** After */
+            after: string;
+            /** Before */
+            before: string;
+            /** @description 양쪽이 같은 단위의 숫자(또는 날짜) 하나일 때만 코드가 계산 */
+            change?: components["schemas"]["ValueChange"] | null;
+            /** Item */
+            item: string;
+            /** Reason */
+            reason?: string | null;
+            /** Refs */
+            refs: {
+                [key: string]: string | null;
+            };
+        };
         /**
          * CorrectionOf
          * @description 정정 공시가 고친 원래 공시. 원문의 최초제출일로 찾고, 하나로 정해질 때만 original 이 있다.
@@ -777,6 +801,29 @@ export interface components {
             /** Status */
             status: string;
         };
+        /**
+         * DisclosureContext
+         * @description 이 공시의 맥락 (코드가 정한 후보). kind: correction·follow_up·series·related·routine·new·unknown
+         */
+        DisclosureContext: {
+            correction_diff?: components["schemas"]["CorrectionDiff"] | null;
+            /** History Days */
+            history_days: number;
+            /**
+             * History Since
+             * @description 이 회사 공시를 이 날짜부터 받아 두었다 (찾아본 범위)
+             */
+            history_since?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "correction" | "follow_up" | "series" | "related" | "routine" | "new" | "unknown";
+            /** Label */
+            label: string;
+            /** Prior */
+            prior: components["schemas"]["PriorDisclosure"][];
+        };
         /** DisclosureDetail */
         DisclosureDetail: {
             analysis?: components["schemas"]["AnalysisSummary"] | null;
@@ -790,6 +837,7 @@ export interface components {
         DisclosureDocumentOut: {
             /** Blocks */
             blocks: components["schemas"]["DocumentBlock"][];
+            context?: components["schemas"]["DisclosureContext"] | null;
             disclosure: components["schemas"]["StoredDisclosure"];
             document?: components["schemas"]["DocumentMeta"] | null;
             /** Next Offset */
@@ -1268,6 +1316,17 @@ export interface components {
             weight_before?: string | null;
         } & {
             [key: string]: unknown;
+        };
+        /** PriorDisclosure */
+        PriorDisclosure: {
+            /** Rcept Dt */
+            rcept_dt: string;
+            /** Rcept No */
+            rcept_no: string;
+            /** Relation */
+            relation: string;
+            /** Title */
+            title: string;
         };
         /**
          * ProblemOut
@@ -1794,6 +1853,15 @@ export interface components {
             results?: components["schemas"]["RuleResult"][] | null;
         } & {
             [key: string]: unknown;
+        };
+        /** ValueChange */
+        ValueChange: {
+            /** Delta */
+            delta: string;
+            /** Pct */
+            pct?: string | null;
+            /** Unit */
+            unit: string;
         };
     };
     responses: never;

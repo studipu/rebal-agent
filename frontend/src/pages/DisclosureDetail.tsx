@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { DisclosureDocument, DisclosureSummary, DocumentBlock, SummaryEvidence } from "../api/types";
+import type { DisclosureContext, DisclosureDocument, DisclosureSummary, DocumentBlock, SummaryEvidence } from "../api/types";
 import { Loading, PageError } from "../components/common";
 import { IMPORTANCE, time } from "../lib/format";
 import { cx } from "../lib/ui";
@@ -90,6 +90,57 @@ function SummaryBox({ summary, picked, onPick }: { summary: DisclosureSummary; p
 }
 
 /** 정정 관계: 원래 공시에는 "나중에 정정됨", 정정 공시에는 고친 원래 공시. 원래 공시는 원문의 최초제출일로 서버가 찾는다. */
+const won = (s: string) => Number(s).toLocaleString("ko-KR");
+
+/** 이 공시의 맥락: 코드가 정한 종류(정정·후속·연속 보고·정기·새 사건), 찾아본 범위, 앞선 관련 공시, 정정 전후 값. */
+function ContextBox({ c, fund }: { c: DisclosureContext; fund: string | null }) {
+  const to = (no: string) => `/disclosures/${no}${fund ? `?fund=${encodeURIComponent(fund)}` : ""}`;
+  const diff = c.correction_diff;
+  return (
+    <section aria-labelledby="h-ctx" className={s.docWrap}>
+      <h2 className={ui.section} id="h-ctx">이 공시의 맥락</h2>
+      <div className={s.ctx}>
+        <p className={s.ctxKind}><strong>{c.label}</strong></p>
+        <p className={ui.muted}>
+          {c.history_since
+            ? `이 회사 공시를 ${c.history_since}부터 받아 두고 찾아봤습니다 (${c.history_days.toLocaleString("ko-KR")}일).`
+            : "이 회사의 앞선 공시를 받아 두지 않았습니다."}
+          {" "}코드가 제목·제출인·날짜 단서로 정한 분류입니다.
+        </p>
+        {c.prior.length > 0 && (
+          <ul className={s.prior} aria-label="앞선 관련 공시">
+            {c.prior.map((p) => (
+              <li key={p.rcept_no}>
+                <span className={s.relation}>{p.relation}</span> <Link to={to(p.rcept_no)}>{p.rcept_dt} {p.title}</Link>
+              </li>
+            ))}
+          </ul>
+        )}
+        {diff && (
+          <>
+            {diff.reason && <p>정정사유: {diff.reason}</p>}
+            <div className={s.tableWrap}>
+              <table className={s.table} aria-label="정정 전후 값">
+                <thead><tr><th>항목</th><th>정정 전</th><th>정정 후</th><th>변화 (코드 계산)</th></tr></thead>
+                <tbody>
+                  {diff.items.map((it, i) => (
+                    <tr key={i}>
+                      <th scope="row">{it.item}</th>
+                      <td>{it.before}</td>
+                      <td>{it.after}</td>
+                      <td>{it.change ? `${Number(it.change.delta) > 0 ? "+" : ""}${won(it.change.delta)}${it.change.unit}${it.change.pct ? ` (${Number(it.change.pct) > 0 ? "+" : ""}${it.change.pct}%)` : ""}` : "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
 function CorrectionNote({ d, fund }: { d: DisclosureDocument["disclosure"]; fund: string | null }) {
   const to = (no: string) => `/disclosures/${no}${fund ? `?fund=${encodeURIComponent(fund)}` : ""}`;
   const by = d.corrected_by ?? [];
@@ -176,6 +227,7 @@ export function DisclosureDetail() {
       </p>
       <p><a className={cx(ui.btn, ui.secondary)} href={d.url} target="_blank" rel="noopener noreferrer">DART 원문 보기<span className={ui.srOnly}> (새 창)</span></a></p>
       <CorrectionNote d={d} fund={fund} />
+      {first.context && <ContextBox c={first.context} fund={fund} />}
       {doc ? (
         <>
           <section aria-labelledby="h-sum" className={s.docWrap}>

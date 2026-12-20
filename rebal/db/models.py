@@ -221,6 +221,8 @@ class Company(Base):
     sector_code: Mapped[str | None] = mapped_column(String(2), index=True)
     info_fetched_at: Mapped[datetime | None] = mapped_column(DateTime)
     updated_at: Mapped[datetime] = mapped_column(DateTime)
+    # 이 날짜부터의 공시 목록을 받아 두었다 (펀드 보유 종목의 과거 이력, 에이전트 A 단계). 없으면 매일 수집분만
+    history_since: Mapped[date | None] = mapped_column(Date)
 
 
 class Disclosure(Base):

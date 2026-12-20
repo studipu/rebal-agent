@@ -48,6 +48,7 @@ def _ingest(argv: list[str], actor: str) -> int:
     ap.add_argument("--days", type=int, default=7, help="끝일 포함 며칠 (기본 7, 최대 90)")
     ap.add_argument("--end", default=None, help="끝일 YYYY-MM-DD (기본: 오늘, 한국 시간)")
     ap.add_argument("--sector-limit", type=int, default=store.SECTOR_LIMIT, help="이번에 업종을 채울 회사 수 상한")
+    ap.add_argument("--no-history", action="store_true", help="펀드 보유 종목의 과거 1년 공시 목록을 받지 않는다")
     a = ap.parse_args(argv)
     if not 1 <= a.days <= 90:
         print("오류: --days 는 1~90")
@@ -55,9 +56,11 @@ def _ingest(argv: list[str], actor: str) -> int:
     end = date.fromisoformat(a.end) if a.end else service.today_kst()
     bgn, end = store.window(end, a.days)
     print(f"[공시 수집] {bgn} ~ {end} 시장 전체 (업종 조회는 최대 {a.sector_limit}곳) ...", flush=True)
-    r = store.ingest(bgn, end, actor=actor, sector_limit=a.sector_limit)
+    r = store.ingest(bgn, end, actor=actor, sector_limit=a.sector_limit, history=not a.no_history)
     print(f"  상태 {r['status']} · 받은 공시 {r['n_listed']}건 · 새로 저장 {r['n_new']}건 · "
           f"업종 채움 {r['n_sector_filled']}곳 (남은 회사 {r['n_sector_pending']}곳)")
+    if r["n_history_companies"]:
+        print(f"  펀드 종목 과거 1년 목록: {r['n_history_companies']}종목, 새로 저장 {r['n_history_new']}건")
     print(f"  펀드 종목 원문: 저장 {r['n_docs_saved']}건 (남은 공시 {r['n_docs_pending']}건)")
     print(f"  펀드 종목 요약: 만듦 {r['n_summaries_made']}건 (남은 공시 {r['n_summaries_pending']}건)")
     if r["error"]:

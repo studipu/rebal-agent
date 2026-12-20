@@ -131,8 +131,47 @@ class DisclosureSummaryOut(BaseModel):
     created_at: str
 
 
+class PriorDisclosure(BaseModel):
+    rcept_no: str
+    rcept_dt: str
+    title: str
+    relation: str
+
+
+class ValueChange(BaseModel):
+    unit: str
+    delta: str
+    pct: str | None = None
+
+
+class CorrectionItem(BaseModel):
+    item: str
+    reason: str | None = None
+    before: str
+    after: str
+    refs: dict[str, str | None]
+    change: ValueChange | None = Field(None, description="양쪽이 같은 단위의 숫자(또는 날짜) 하나일 때만 코드가 계산")
+
+
+class CorrectionDiff(BaseModel):
+    reason: str | None = None
+    items: list[CorrectionItem]
+
+
+class DisclosureContext(BaseModel):
+    """이 공시의 맥락 (코드가 정한 후보). kind: correction·follow_up·series·related·routine·new·unknown"""
+
+    kind: Literal["correction", "follow_up", "series", "related", "routine", "new", "unknown"]
+    label: str
+    history_since: str | None = Field(None, description="이 회사 공시를 이 날짜부터 받아 두었다 (찾아본 범위)")
+    history_days: int
+    prior: list[PriorDisclosure]
+    correction_diff: CorrectionDiff | None = None
+
+
 class DisclosureDocumentOut(BaseModel):
     disclosure: StoredDisclosure
+    context: DisclosureContext | None = None
     stock_code: str | None = None
     summary: DisclosureSummaryOut | None = None
     document: DocumentMeta | None = None

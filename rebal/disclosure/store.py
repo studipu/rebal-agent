@@ -24,13 +24,15 @@ from sqlalchemy import and_, false, func, or_, select, true
 
 from ..db.models import Company, Disclosure, DisclosureDocument, DisclosureIngest, DisclosureSummary
 from ..db.session import session_scope
-from . import classify, corrections, dart, document, portfolios, sectors, summary
+from . import changes, classify, context, corrections, dart, document, portfolios, sectors, summary
 
 log = logging.getLogger("rebal.disclosure")
 
 MAX_PAGES = 200  # 한 번에 최대 2만 건 (일주일이 약 4천 건)
 SECTOR_LIMIT = 2000
 DOCUMENT_LIMIT = 200  # 한 번에 받을 원문 수
+RECENT_DAYS = 30  # 원문·요약은 저장된 가장 최근 접수일에서 이만큼 안의 공시만 (과거 1년 이력은 목록만)
+HISTORY_DAYS = 365  # 펀드 보유 종목의 과거 공시 목록을 이만큼 받아 둔다 (변경·후속·새 사건 판단의 맥락)
 UNAVAILABLE_RETRY_DAYS = 7  # 원문 파일이 늦게 올라올 수 있어, 접수 뒤 이만큼은 다시 물어본다
 THROTTLE = 0.1  # 회사 개황 호출 사이 쉬는 시간(초). 짧은 시간에 너무 많이 부르면 DART 가 막을 수 있다
 STOP_STATUSES = {"010", "011", "012", "020", "901"}  # 키·IP·하루 한도 문제: 더 불러도 같은 결과라 멈춘다
@@ -155,6 +157,54 @@ def fund_stock_codes() -> list[str]:
     return sorted({p["stock_code"] for f in portfolios.list_funds() for p in f["positions"]})
 
 
+def recent_cutoff(s) -> date | None:
+    """원문·요약을 만들 공시의 가장 이른 접수일. 벽시계가 아니라 저장된 자료 기준 (시험·재현이 날짜에 묶이지 않게)."""
+    latest = s.scalar(select(func.max(Disclosure.rcept_dt)))
+    return latest - timedelta(days=RECENT_DAYS) if latest else None
+
+
+def _corp_code_map(client, codes: list[str]) -> dict[str, str]:
+    """종목코드 → DART 고유번호. 저장된 회사 표에서 먼저 찾고, 없으면 DART 고유번호 파일(주 1회 갱신 캐시)."""
+    with session_scope() as s:
+        found = {c.stock_code: c.corp_code for c in s.scalars(select(Company).where(Company.stock_code.in_(codes)))}
+    missing = [c for c in codes if c not in found]
+    if missing:
+        table = dart.corp_codes(client)
+        found.update({r.stock_code: r.corp_code for r in table.itertuples() if r.stock_code in missing})
+    return found
+
+
+def fill_history(client, days: int = HISTORY_DAYS, today: date | None = None) -> tuple[int, int, str | None]:
+    """펀드 보유 종목마다 과거 days 일의 공시 목록을 한 번 받아 둔다 (목록만, 원문·요약은 하지 않음).
+    이미 받은 종목은 건너뛴다. 반환: (받은 종목 수, 새로 저장한 공시 수, 멈춘 이유)."""
+    today = today or _now().date()
+    since = today - timedelta(days=days)
+    codes = fund_stock_codes()
+    with session_scope() as s:
+        done = {c.stock_code for c in s.scalars(select(Company).where(
+            Company.stock_code.in_(codes), Company.history_since.is_not(None), Company.history_since <= since))}
+    todo = [c for c in codes if c not in done]
+    if not todo:
+        return 0, 0, None
+    corp = _corp_code_map(client, todo)
+    filled = new = 0
+    for code in todo:
+        if code not in corp:
+            log.warning("과거 공시: 종목코드 %s 의 DART 고유번호를 찾지 못함", code)
+            continue
+        try:
+            items, _ = dart.list_disclosures(client, corp[code], since, today, max_pages=100)
+        except dart.DartError as e:
+            return filled, new, f"과거 공시 목록 받기 중단: DART {e.status} ({dart.STATUS.get(e.status, '')})"
+        new += save(items)
+        with session_scope() as s:
+            c = s.get(Company, corp[code])
+            if c is not None:  # 1년 동안 공시가 한 건도 없으면 회사 행이 없다 → 다음에 다시
+                c.history_since = since
+        filled += 1
+    return filled, new, None
+
+
 def _document_todo(limit: int | None = None, ask_again: bool = True) -> list[tuple[str, bool]]:
     """원문이 필요한 펀드 종목 공시, 최근 것부터: [(접수번호, 보관한 원본으로 다시 해석만 하면 되나)].
 
@@ -162,9 +212,11 @@ def _document_todo(limit: int | None = None, ask_again: bool = True) -> list[tup
     doc = DisclosureDocument
     again = _now().date() - timedelta(days=UNAVAILABLE_RETRY_DAYS)
     with session_scope() as s:
+        cutoff = recent_cutoff(s)
         q = (select(Disclosure.rcept_no, and_(doc.raw_sha256.is_not(None)))
              .outerjoin(doc, doc.rcept_no == Disclosure.rcept_no)
              .where(Disclosure.stock_code.in_(fund_stock_codes()))
+             .where(Disclosure.rcept_dt >= cutoff if cutoff else true())
              .where(or_(doc.rcept_no.is_(None),
                         and_(doc.status != "unavailable", doc.parser_version < document.PARSER_VERSION),
                         and_(true() if ask_again else false(), doc.status == "unavailable", Disclosure.rcept_dt >= again)))
@@ -236,9 +288,11 @@ def _finish(ingest_id: int, **fields) -> None:
 
 
 def ingest(bgn: date, end: date, *, client=None, actor: str = "script", sector_limit: int = SECTOR_LIMIT,
-           throttle: float = THROTTLE, sleep: Callable[[float], None] = _time.sleep, llm_fn=None) -> dict:
+           throttle: float = THROTTLE, sleep: Callable[[float], None] = _time.sleep, llm_fn=None,
+           history: bool = False) -> dict:
     """기간(bgn~end) 시장 전체 공시를 받아 저장한다. 실패해도 기록을 남기고 결과 dict 를 돌려준다.
-    llm_fn: 요약에 쓸 함수 (기본 Claude API. 시험은 가짜를 넣는다)."""
+    llm_fn: 요약에 쓸 함수 (기본 Claude API. 시험은 가짜를 넣는다).
+    history: 펀드 보유 종목 중 과거 1년 목록이 없는 종목은 받아 둔다 (예약·터미널 수집은 켬)."""
     from ..jobs.diagnosis import redact
     from .service import live_client
 
@@ -249,7 +303,7 @@ def ingest(bgn: date, end: date, *, client=None, actor: str = "script", sector_l
     ingest_id = _start(actor, bgn, end)
     out = {"id": ingest_id, "bgn": bgn.isoformat(), "end": end.isoformat(), "status": "failed", "n_listed": 0,
            "n_new": 0, "n_sector_filled": 0, "n_sector_pending": 0, "n_docs_saved": 0, "n_docs_pending": 0,
-           "n_summaries_made": 0, "n_summaries_pending": 0, "error": None}
+           "n_summaries_made": 0, "n_summaries_pending": 0, "n_history_companies": 0, "n_history_new": 0, "error": None}
     try:
         client = client or live_client()
         items, complete = list_all(client, bgn, end)
@@ -261,6 +315,13 @@ def ingest(bgn: date, end: date, *, client=None, actor: str = "script", sector_l
             notes.append(f"공시 목록이 {MAX_PAGES}쪽을 넘어 일부만 받음 — 기간을 나눠 다시 수집하세요")
         if stop:
             notes.append(stop)
+        if history:
+            try:
+                out["n_history_companies"], out["n_history_new"], hist_stop = fill_history(client)
+            except Exception as e:  # noqa: BLE001 — 과거 이력은 맥락용이라 실패해도 오늘 수집은 살린다
+                hist_stop = f"과거 공시 목록 실패: {type(e).__name__}"
+            if hist_stop:
+                notes.append(hist_stop)
         out["n_docs_saved"], out["n_docs_pending"], doc_stop = fill_documents(client, throttle=throttle, sleep=sleep)
         if doc_stop:
             notes.append(doc_stop)
@@ -280,7 +341,8 @@ def ingest(bgn: date, end: date, *, client=None, actor: str = "script", sector_l
 
     audit.log(end, "ingest_disclosures", actor, {"bgn": out["bgn"], "end": out["end"]},
               {k: out[k] for k in ("status", "n_listed", "n_new", "n_sector_filled", "n_sector_pending", "n_docs_saved",
-                                   "n_docs_pending", "n_summaries_made", "n_summaries_pending", "error")})
+                                   "n_docs_pending", "n_summaries_made", "n_summaries_pending", "n_history_companies",
+                                   "n_history_new", "error")})
     return out
 
 
@@ -386,7 +448,10 @@ def document_page(rcept_no: str, offset: int = 0, limit: int = 200) -> dict:
         ok = d is not None and d.status == "ok"
         sm = summary.valid(s.get(DisclosureSummary, rcept_no), d.raw_sha256, d.parser_version) if ok else None
         links = corrections.links(s, r.stock_code)
-        return {"disclosure": _item(r, _category_names(), d.status if d else None, d.n_chars if d else None, sm, links),
+        item = _item(r, _category_names(), d.status if d else None, d.n_chars if d else None, sm, links)
+        ctx = context.context(s, r, item["correction_of"])
+        ctx["correction_diff"] = changes.correction_diff(d.blocks) if ok and r.corrected and offset == 0 else None
+        return {"disclosure": item, "context": ctx,
                 "stock_code": r.stock_code,
                 "summary": summary.view(sm, d.blocks) if sm and sm.status == "ok" else None,
                 "document": {"n_blocks": d.n_blocks, "n_chars": d.n_chars, "sha256": d.raw_sha256,
