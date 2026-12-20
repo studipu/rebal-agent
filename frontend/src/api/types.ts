@@ -7,6 +7,7 @@ type S = components["schemas"];
 export type User = S["UserOut"];
 export type Me = S["MeOut"];
 export type LoginOut = S["LoginOut"];
+export type AuthMode = S["AuthModeOut"];
 export type RunItem = S["RunItem"];
 export type RunPage = S["RunPage"];
 export type RunDetail = S["RunDetail"];

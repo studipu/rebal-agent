@@ -7,7 +7,7 @@ from . import auth, disclosures, misc, runs, tokens
 
 # 함수 이름 → operationId. 생성되는 TypeScript 함수 이름이 되므로 동사+대상으로 읽기 좋게 (F5).
 OPERATION_IDS = {
-    "login": "login", "logout": "logout", "me": "getMe",
+    "login": "login", "logout": "logout", "me": "getMe", "mode": "getAuthMode", "guest": "loginAsGuest",
     "request_run": "createRun", "list_runs": "listRuns", "run_detail": "getRun", "events": "streamRunEvents",
     "artifact": "downloadArtifact", "decide": "decideRun", "export": "exportRun",
     "funds": "listFunds", "audit": "getAudit", "status": "getStatus",

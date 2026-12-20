@@ -11,7 +11,7 @@ import ui from "./ui.module.css";
 import s from "./Layout.module.css";
 
 export function Layout() {
-  const { user, can, logout } = useAuth();
+  const { user, can, logout, publicDemo } = useAuth();
   const loc = useLocation();
   const mainRef = useRef<HTMLElement>(null);
 
@@ -79,6 +79,12 @@ export function Layout() {
         )}
       </header>
       <main id="main" ref={mainRef} tabIndex={-1} className={s.main}>
+        {publicDemo && (
+          <div className={cx(ui.notice, s.demo)} role="note">
+            <strong>공개 시연 · 읽기 전용</strong>
+            <p>실행·결재·내보내기·토큰 발급은 막혀 있습니다. 결재 과정은 저장소 README 의 시연 영상으로 볼 수 있습니다. 공시는 실제 DART 공개 정보, 펀드와 주문 데이터는 가상입니다.</p>
+          </div>
+        )}
         <Outlet />
       </main>
     </div>

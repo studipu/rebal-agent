@@ -461,6 +461,19 @@
         "title": "AuditRecord",
         "type": "object"
       },
+      "AuthModeOut": {
+        "properties": {
+          "public_demo": {
+            "title": "Public Demo",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "public_demo"
+        ],
+        "title": "AuthModeOut",
+        "type": "object"
+      },
       "AutoRetryStats": {
         "properties": {
           "exhausted": {
@@ -4140,9 +4153,86 @@
         ]
       }
     },
+    "/api/v1/auth/guest": {
+      "post": {
+        "description": "공개 시연의 둘러보기: 정해 둔 열람자 계정으로 세션을 연다. 공개 시연이 아니면 없는 주소(404).",
+        "operationId": "loginAsGuest",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Guest",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/auth/login": {
       "post": {
-        "description": "이메일·비밀번호 → 세션 쿠키(HttpOnly) + CSRF 토큰. 틀리면 이메일이 없는지·비밀번호가 틀린지 구분하지 않고 401.",
+        "description": "이메일·비밀번호 → 세션 쿠키(HttpOnly) + CSRF 토큰. 틀리면 이메일이 없는지·비밀번호가 틀린지 구분하지 않고 401.\n공개 시연에서는 비밀번호 로그인을 받지 않는다 (403, 둘러보기로).",
         "operationId": "login",
         "requestBody": {
           "content": {
@@ -4374,6 +4464,83 @@
           }
         },
         "summary": "Me",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/mode": {
+      "get": {
+        "description": "로그인 전에 화면이 알아야 할 것: 공개 시연(둘러보기 전용)인지. 로그인 없이 볼 수 있다.",
+        "operationId": "getAuthMode",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthModeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Mode",
         "tags": [
           "auth"
         ]

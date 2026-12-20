@@ -10,6 +10,8 @@ import { PORT } from "./e2e/global-setup";
 
 export default defineConfig({
   testDir: "./e2e",
+  // 공개 시연 모드 서버(E2E_PUBLIC_DEMO=1)에서는 그 시험만, 일반 서버에서는 그 시험을 빼고 돈다
+  ...(process.env.E2E_PUBLIC_DEMO === "1" ? { testMatch: "public-demo.spec.ts" } : { testIgnore: "public-demo.spec.ts" }),
   // 서버 하나·작업 워커 하나를 함께 쓰므로 한 번에 한 시험씩 (시험끼리는 서로 다른 펀드·run 을 써서 독립)
   workers: 1,
   fullyParallel: false,

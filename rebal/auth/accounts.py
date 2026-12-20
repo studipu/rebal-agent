@@ -127,9 +127,22 @@ def login(email: str, password: str) -> tuple[str, str, Principal] | None:
     p = authenticate(email, password)
     if p is None:
         return None
+    return _start_session(p)
+
+
+def _start_session(p: Principal) -> tuple[str, str, Principal]:
     raw, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(24)
     repo.create_session(_sha(raw), p.user_id, csrf, _now() + timedelta(hours=SESSION_HOURS))
     return raw, csrf, p
+
+
+def guest_login(email: str) -> tuple[str, str, Principal] | None:
+    """공개 시연의 "둘러보기": 정해 둔 계정이 활성 **열람자**일 때만 그 계정의 세션을 만든다 (비밀번호 없이).
+    열람자가 아니면 None — 관리자·승인자 같은 계정을 둘러보기로 쓰지 못하게."""
+    u = repo.get_user_by_email(email.strip().lower())
+    if not u or u["is_service"] or not u["active"] or u["role"] != "viewer":
+        return None
+    return _start_session(principal_of(u))
 
 
 def session_principal(raw: str | None) -> tuple[Principal, str] | None:

@@ -49,3 +49,6 @@
   .whoText { text-align: right; }
   .main { padding: var(--s5) var(--s4) var(--s7); }
 }
+
+/* 공개 시연 안내 (모든 화면 위) */
+.demo { margin: 0 0 var(--s5); max-width: 960px; }
