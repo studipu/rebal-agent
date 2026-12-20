@@ -723,3 +723,24 @@ QA 시나리오 문서를 따로 만들지 않고, 위험마다 시험 위치를
 | 요약 품질 | 693 passed, 2 skipped | 694 passed, 1 skipped | 92 | 12/12 |
 
 남은 위험: 원래 공시가 저장 기간 밖이거나 후보가 여럿이면 잇지 않는다. 정정 공시가 원문 없이(펀드 밖 종목) 저장되면 관계를 알 수 없다.
+
+## 18. 공개 시연 모드 (2026-12-20, 배포 계획 1단계)
+
+| 위험 | 시험 (`test_public_demo.py`, Vitest `PublicDemo.test.tsx`, E2E P01) |
+|---|---|
+| 공개 서버에서 누군가 실행·결재·내보내기·토큰 발급을 한다 | `test_every_write_is_refused_for_the_guest` (API 명세의 모든 쓰기 주소), E2E P01(화면을 거치지 않은 직접 요청도 403) |
+| 비밀번호 로그인·API 토큰으로 권한 있는 계정에 들어온다 | `test_password_login_is_off`, `test_api_tokens_are_refused` |
+| 둘러보기가 관리자·승인자 계정으로 열린다, 없는 계정을 만든다 | `test_guest_account_must_be_an_active_viewer` (승인자·관리자·없는 계정·서비스 계정 → 503) |
+| 다른 사이트가 둘러보기를 대신 연다 | `test_guest_from_another_site_is_refused` |
+| 공개 모드가 아닌데 둘러보기가 열린다 | `test_off_by_default` (404, 비밀번호 로그인은 그대로) |
+| HTTPS 에서 쿠키가 http 로 샌다, 공개 주소가 Host 검사에 막힌다 | `test_secure_cookie_for_https`, `test_public_origin_hosts_are_allowed` |
+| 요약 비용이 상한을 넘는다, 잘못 적은 상한이 "무제한"이 된다 | `test_monthly_token_cap_stops_summaries`, `test_bad_token_cap_value_does_not_mean_unlimited` |
+| 화면이 공개 모드를 모른다 | Vitest 4개 (둘러보기 버튼만, 실패 문장, 일반 모드 그대로, 읽기 전용 안내) |
+
+CI: e2e 작업이 일반 E2E 뒤에 공개 모드 E2E 를 한 번 더 돈다. 시드는 빈 DB 만 받으므로(안전장치) 공개 모드는 `rebal_public_e2e` 를 새로 만들어 쓴다 — 처음엔 같은 DB 를 다시 써서 시드가 거절했다.
+
+남은 위험: 요청 횟수 제한·HTTPS·포트는 2단계(운영 Docker 설정)에서. 앱이 세는 토큰은 다시 만든 요약의 이전 사용량을 빠뜨릴 수 있어 Console 한도를 함께 쓴다.
+
+| 시점 | SQLite | PostgreSQL | Vitest | E2E |
+|---|---|---|---|---|
+| 공개 시연 모드 | 707 passed, 2 skipped | 708 passed, 1 skipped | 97 | 12/12 + 공개 1/1 |

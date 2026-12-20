@@ -165,8 +165,13 @@ jobs:
         run: npx playwright install-deps chromium
       - name: E2E 시험
         run: npm run e2e
+      # 시드는 빈 DB 만 받으므로(안전장치) 공개 시연 모드는 새 빈 DB 를 따로 만들어 쓴다
       - name: E2E 시험 (공개 시연 모드)
-        run: npm run e2e:public
+        env:
+          E2E_DATABASE_URL: postgresql+psycopg://rebal:rebal@localhost:5432/rebal_public_e2e
+        run: |
+          uv run python -c "import psycopg; psycopg.connect('postgresql://rebal:rebal@localhost:5432/rebal_e2e', autocommit=True).execute('CREATE DATABASE rebal_public_e2e')"
+          npm run e2e:public
       # 실패했을 때만 보고서와 스크린숏을 올린다 (경로를 하나씩 적음).
       # - 가짜 계정 파일(e2e_accounts.json)은 OS 임시 폴더에 있어 업로드 경로 밖이다.
       # - CI 에서는 trace 를 끈다 (playwright.config.ts) → 입력값·요청 본문이 남지 않는다. 올라가는 것은 스크린숏과 보고서뿐.
