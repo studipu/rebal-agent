@@ -225,6 +225,7 @@ tests/             pytest (tests/scenarios: 사용자 흐름)
 | `docs/disclosure_design.md` | 공시 모니터링 설계 (구현 기준, 한계) |
 | `docs/web_guide.md` | 웹 화면 사용법 |
 | `docs/deploy_plan.md` | 공개 시연 배포 계획과 공개 시연 모드 설정 (`REBAL_PUBLIC_DEMO` 등) |
+| `docs/deploy.md` | 공개 시연 서버(Lightsail) 운영 안내: 서버 준비, HTTPS, 시연 데이터, 백업·업데이트 |
 | `docs/test_plan.md` | 시험 계획 (자동·수동) |
 | `docs/DEVLOG.md` | 개발 과정 기록: 무엇을 왜 했고 어떻게 확인했는지 |
 | `docs/fullstack_learning.md` | 단계별 학습 노트 |
