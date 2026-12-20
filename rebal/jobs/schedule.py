@@ -70,7 +70,7 @@ def tick(now: datetime | None = None) -> dict | None:
         return None
     try:
         with acting_as(accounts.system_principal("scheduler")):
-            r = store.ingest(*store.window(day, WINDOW_DAYS), actor="scheduler")
+            r = store.ingest(*store.window(day, WINDOW_DAYS), actor="scheduler", history=True)
     except Exception as e:  # noqa: BLE001 — 예약이 워커를 멈추게 하지 않는다
         r = {"status": "failed", "error": f"{type(e).__name__}: {e}"}
     if r["status"] in ("ok", "partial"):

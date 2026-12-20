@@ -45,3 +45,11 @@
   .sentences > li { padding: var(--s3); }
 }
 .correction { margin: var(--s4) 0 0; max-width: 960px; }
+
+/* 이 공시의 맥락 */
+.ctx { max-width: 960px; background: var(--sheet); border: 1px solid var(--rule); padding: var(--s4) var(--s5); }
+.ctx > p { margin: 0 0 var(--s2); }
+.ctxKind { font-size: 16px; }
+.prior { margin: var(--s2) 0 var(--s3); padding-left: var(--s5); }
+.prior li { margin: 2px 0; overflow-wrap: anywhere; }
+.relation { color: var(--ink-2); font-size: 13px; }

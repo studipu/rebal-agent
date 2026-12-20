@@ -19,8 +19,9 @@ from sqlalchemy import select
 from ..db.models import Disclosure, DisclosureDocument
 from . import document
 
-# 날짜가 옆 칸에 있으면 text_of 가 칸 사이에 " | " 를 넣는다
-FIRST_FILED = re.compile(r"최초\s*제출일[\s:|]*(\d{4})\s*[년.\-/]\s*(\d{1,2})\s*[월.\-/]\s*(\d{1,2})")
+# 날짜가 옆 칸에 있으면 text_of 가 칸 사이에 " | " 를 넣는다.
+# DART 서식은 "정정대상 공시서류의 최초제출일", 거래소 공시는 "정정관련 공시서류제출일" (2026-12-20 실제 정정 공시로 확인)
+FIRST_FILED = re.compile(r"(?:최초\s*제출일|공시서류\s*제출일)[\s:|]*(\d{4})\s*[년.\-/]\s*(\d{1,2})\s*[월.\-/]\s*(\d{1,2})")
 
 
 def first_filed(blocks: list[dict]) -> date | None:

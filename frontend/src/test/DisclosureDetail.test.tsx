@@ -11,7 +11,7 @@ const disclosure = {
   url: `https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${NO}`, document_status: "ok", summary_status: null, summary_head: null, correction_of: null, corrected_by: [],
 };
 const doc = { n_blocks: 3, n_chars: 1234, sha256: "a".repeat(64), fetched_at: "2026-12-08T07:31:00" };
-const page = (over: object) => ({ disclosure, stock_code: "111110", document: doc, summary: null, blocks: [], next_offset: null, ...over });
+const page = (over: object) => ({ disclosure, stock_code: "111110", document: doc, summary: null, context: null, blocks: [], next_offset: null, ...over });
 const open = () => renderApp(<Routes><Route path="/disclosures/:rceptNo" element={<DisclosureDetail />} /></Routes>, { route: `/disclosures/${NO}?fund=TEST` });
 
 test("제목·문단·표(합친 칸)를 그리고, 원문에 든 태그는 글자로만 보인다", async () => {
@@ -134,4 +134,35 @@ describe("정정 관계", () => {
       expect(note).toHaveTextContent(text);
       expect(within(note).queryByRole("link")).toBeNull();
     });
+});
+
+describe("이 공시의 맥락", () => {
+  const ctx = (c: object) => mockFetch({ [`GET /api/v1/disclosures/${NO}?offset=0`]: () => json(200, page({ context: c })) });
+
+  test("정정이면 찾아본 범위·원래 공시·정정 전후 값과 코드가 계산한 변화를 보여 준다", async () => {
+    ctx({ kind: "correction", label: "정정 (이미 발표한 내용 변경)", history_since: "2025-12-09", history_days: 364,
+      prior: [{ rcept_no: "20261207000007", rcept_dt: "2026-12-07", title: "단일판매ㆍ공급계약체결", relation: "정정 대상 (원래 공시)" }],
+      correction_diff: { reason: "계약금액 변경", items: [
+        { item: "계약금액", reason: null, before: "1,000", after: "1,200", refs: {}, change: { unit: "", delta: "200", pct: "20.00" } },
+        { item: "종료일", reason: null, before: "2026-12-21", after: "2026-12-19", refs: {}, change: { unit: "일", delta: "-2", pct: null } },
+        { item: "상대방", reason: null, before: "가", after: "나", refs: {}, change: null },
+      ] } });
+    open();
+    const box = await screen.findByRole("region", { name: "이 공시의 맥락" });
+    expect(box).toHaveTextContent("정정 (이미 발표한 내용 변경)");
+    expect(box).toHaveTextContent("2025-12-09부터 받아 두고 찾아봤습니다 (364일)");
+    expect(within(box).getByRole("link", { name: /단일판매/ })).toHaveAttribute("href", "/disclosures/20261207000007?fund=TEST");
+    const t = within(box).getByRole("table", { name: "정정 전후 값" });
+    expect(within(t).getByRole("row", { name: /계약금액/ })).toHaveTextContent("+200 (+20.00%)");
+    expect(within(t).getByRole("row", { name: /종료일/ })).toHaveTextContent("-2일");
+    expect(within(t).getByRole("row", { name: /상대방/ })).toHaveTextContent("—");
+  });
+
+  test("앞선 공시가 없으면 목록 없이 분류와 범위만", async () => {
+    ctx({ kind: "unknown", label: "판단 근거 부족 (과거 이력이 짧음)", history_since: null, history_days: 0, prior: [], correction_diff: null });
+    open();
+    const box = await screen.findByRole("region", { name: "이 공시의 맥락" });
+    expect(box).toHaveTextContent("앞선 공시를 받아 두지 않았습니다");
+    expect(within(box).queryByRole("list")).toBeNull();
+  });
 });

@@ -705,6 +705,93 @@
         "title": "ComplianceOut",
         "type": "object"
       },
+      "CorrectionDiff": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CorrectionItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "CorrectionDiff",
+        "type": "object"
+      },
+      "CorrectionItem": {
+        "properties": {
+          "after": {
+            "title": "After",
+            "type": "string"
+          },
+          "before": {
+            "title": "Before",
+            "type": "string"
+          },
+          "change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValueChange"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "양쪽이 같은 단위의 숫자(또는 날짜) 하나일 때만 코드가 계산"
+          },
+          "item": {
+            "title": "Item",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "refs": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Refs",
+            "type": "object"
+          }
+        },
+        "required": [
+          "item",
+          "before",
+          "after",
+          "refs"
+        ],
+        "title": "CorrectionItem",
+        "type": "object"
+      },
       "CorrectionOf": {
         "description": "정정 공시가 고친 원래 공시. 원문의 최초제출일로 찾고, 하나로 정해질 때만 original 이 있다.",
         "properties": {
@@ -816,6 +903,69 @@
         "title": "DecisionOut",
         "type": "object"
       },
+      "DisclosureContext": {
+        "description": "이 공시의 맥락 (코드가 정한 후보). kind: correction·follow_up·series·related·routine·new·unknown",
+        "properties": {
+          "correction_diff": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CorrectionDiff"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "history_days": {
+            "title": "History Days",
+            "type": "integer"
+          },
+          "history_since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "이 회사 공시를 이 날짜부터 받아 두었다 (찾아본 범위)",
+            "title": "History Since"
+          },
+          "kind": {
+            "enum": [
+              "correction",
+              "follow_up",
+              "series",
+              "related",
+              "routine",
+              "new",
+              "unknown"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "prior": {
+            "items": {
+              "$ref": "#/components/schemas/PriorDisclosure"
+            },
+            "title": "Prior",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "history_days",
+          "prior"
+        ],
+        "title": "DisclosureContext",
+        "type": "object"
+      },
       "DisclosureDetail": {
         "properties": {
           "analysis": {
@@ -864,6 +1014,16 @@
             },
             "title": "Blocks",
             "type": "array"
+          },
+          "context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DisclosureContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "disclosure": {
             "$ref": "#/components/schemas/StoredDisclosure"
@@ -2373,6 +2533,34 @@
           "ticker"
         ],
         "title": "PositionAfterRow",
+        "type": "object"
+      },
+      "PriorDisclosure": {
+        "properties": {
+          "rcept_dt": {
+            "title": "Rcept Dt",
+            "type": "string"
+          },
+          "rcept_no": {
+            "title": "Rcept No",
+            "type": "string"
+          },
+          "relation": {
+            "title": "Relation",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rcept_no",
+          "rcept_dt",
+          "title",
+          "relation"
+        ],
+        "title": "PriorDisclosure",
         "type": "object"
       },
       "ProblemOut": {
@@ -4032,6 +4220,35 @@
           "passed"
         ],
         "title": "ValidationOut",
+        "type": "object"
+      },
+      "ValueChange": {
+        "properties": {
+          "delta": {
+            "title": "Delta",
+            "type": "string"
+          },
+          "pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pct"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "unit",
+          "delta"
+        ],
+        "title": "ValueChange",
         "type": "object"
       }
     }
