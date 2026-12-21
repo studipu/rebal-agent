@@ -136,6 +136,7 @@ test("E03 한도 위반 펀드는 한도 점검에서 멈추고 사유가 보이
   // 실행 결과 안내(15-2): 업무 규칙 거절 · 완료된 단계 · 다시 시도로 우회하지 않음
   const note = page.getByRole("region", { name: "실행 결과 안내" });
   await expect(note).toContainText("규칙에 따라 멈춤 · 업무 규칙에 따른 거절");
+  await expect(note).toContainText("한도 위반 C1: 주문지를 만들 수 없음"); // 규칙 이름만 (['C1'] 같은 코드 표기 없이)
   await expect(note).toContainText("완료된 단계: 주문 계산");
   await expect(note).toContainText("우회하지 않습니다");
   await page.screenshot({ path: test.info().outputPath("e03-recovery.png"), fullPage: false });

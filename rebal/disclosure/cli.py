@@ -43,7 +43,7 @@ def main(argv=None) -> int:
     print(f"[공시 수집] run_id={r['run_id']}  범위 {f.get('range')}  전체 {f.get('n_disclosures')}건 / "
           f"새 공시 {f.get('n_new')}건")
     if f.get("missing_companies"):
-        print(f"  고유번호를 찾지 못한 종목: {f['missing_companies']}")
+        print(f"  고유번호를 찾지 못한 종목: {', '.join(f['missing_companies'])}")
     if reason:
         print(f"중단 ({r['status']}): {reason[:300]}")
         return 1

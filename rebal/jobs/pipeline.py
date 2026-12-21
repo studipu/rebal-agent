@@ -112,9 +112,9 @@ def _refusal(step: str, result: dict) -> str | None:
     if result.get("refused"):
         return str(result.get("reason") or "규칙상 진행할 수 없음")
     if step == "compliance" and result.get("passed") is False:
-        return f"한도 위반 {result.get('blocked_by')}: 주문지를 만들 수 없음. 담당자에게 보고할 것"
+        return f"한도 위반 {', '.join(result.get('blocked_by') or [])}: 주문지를 만들 수 없음. 담당자에게 보고할 것"
     if step == "validation" and result.get("passed") is False:
-        return f"검증 실패 {result.get('failed')}: 주문지를 만들 수 없음. 담당자에게 보고할 것"
+        return f"검증 실패 {', '.join(result.get('failed') or [])}: 주문지를 만들 수 없음. 담당자에게 보고할 것"
     return None
 
 
