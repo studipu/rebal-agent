@@ -58,7 +58,7 @@ export function RecoveryNote({ rec, run }: { rec: Recovery | null | undefined; r
   if (!rec) return null;
   const soft = rec.state === "retry_wait" || rec.state === "fallback";
   // info: 설정에 따른 정상 결과(새 공시 없음, 문장 생성 꺼짐) → 경고색이 아닌 조용한 회색 상자
-  const box = rec.state === "info" ? ui.notice : cx(ui.banner, soft && ui.bannerNote);
+  const box = rec.state === "info" ? cx(ui.notice, ui.noticeBlock) : cx(ui.banner, soft && ui.bannerNote);
   return (
     <section className={box} aria-label="실행 결과 안내">
       <strong>{rec.title}{rec.cause_label ? ` · ${rec.cause_label}` : ""}</strong>

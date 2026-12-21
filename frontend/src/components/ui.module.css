@@ -92,6 +92,7 @@ a.ledgerRow:hover { background: #f6f7f6; color: inherit; }
 .notice { border-left: 3px solid var(--ink-2); background: #f5f6f5; padding: var(--s3) var(--s4); font-size: 14px; }
 .notice strong { display: block; font-weight: 600; margin-bottom: 2px; }
 .notice p { margin: 0; color: var(--ink-2); word-break: keep-all; overflow-wrap: anywhere; }
+.noticeBlock { margin-bottom: var(--s5); }
 .notice + .notice { margin-top: var(--s2); }
 /* 주의: 결재를 막지 않는 확인 요청 (호박색) */
 .caution { border-left-color: var(--amber); background: var(--amber-bg); }

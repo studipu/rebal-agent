@@ -27,6 +27,7 @@ function Kyuljae({ run, stampNow }: { run: Run; stampNow: boolean }) {
   const a = run.approval;
   const drafter = drafterName(run);
   const draftAt = a?.history.find((h) => h.event === "draft_created")?.at;
+  const nameInSeal = !!a?.reviewer && [...a.reviewer].length <= 3;
   let cell;
   if (!a)
     cell = (
@@ -39,11 +40,17 @@ function Kyuljae({ run, stampNow }: { run: Run; stampNow: boolean }) {
       <div className={s.cell}>
         {/* 인주 도장: 이 화면에서 단 하나의 강조 */}
         <span className={cx(s.seal, stampNow && s.stamp)} role="img" aria-label={`${a.reviewer ?? ""} 승인`}>
-          <span>
-            {a.reviewer}
-            <small>승인</small>
-          </span>
+          {nameInSeal ? (
+            <span>
+              {a.reviewer}
+              <small>승인</small>
+            </span>
+          ) : (
+            <span>승인</span>
+          )}
         </span>
+        {/* 도장에 들어가지 않는 긴 이름은 아래에 (화면 읽기 프로그램은 도장의 이름표로 이미 읽음) */}
+        {!nameInSeal && <span className={s.name} aria-hidden="true">{a.reviewer}</span>}
         <span className={s.when}>{time(a.decided_at)}</span>
       </div>
     );

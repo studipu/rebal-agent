@@ -72,13 +72,13 @@ test("README 시연 녹화", async ({ page, baseURL }) => {
   await expect(review).toBeVisible();
   await pause(page, 1200);
 
-  // 2. 문서 상세: 메일 초안·주문 표, 본인은 결재할 수 없음
+  // 2. 문서 상세: 점검 결과·주문 표·메일 초안, 본인은 결재할 수 없음
   await review.click();
   await expect(page.getByRole("heading", { level: 1, name: /FUND-A 리밸런싱 주문/ })).toBeVisible();
   const runPath = new URL(page.url()).pathname;
-  await caption(page, "③ 증권사 메일 초안과 주문 표 — 작성자 본인은 결재할 수 없다 (4-eyes)");
+  await caption(page, "③ 점검 결과와 비중 변화, 그 아래 메일 초안 — 작성자 본인은 결재할 수 없다 (4-eyes)");
   await pause(page, 2200);
-  await page.getByRole("heading", { level: 2, name: "주문 내역" }).scrollIntoViewIfNeeded();
+  await page.getByText("결재 대상 원문", { exact: false }).scrollIntoViewIfNeeded();
   await pause(page, 1800);
 
   // 3. 펀드 공시: 보유 종목을 고르면 저장된 공시가 최신순으로
