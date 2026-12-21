@@ -95,10 +95,10 @@ def write_order_sheet(run_id: str) -> dict:
     v = _validation(run_id)
     if not c["passed"]:
         details = [r for r in c["results"] if not r["passed"] and r["severity"] == "block"]
-        raise Refused(f"한도 위반 {c['blocked_by']}: {json.dumps(details, ensure_ascii=False)}")
+        raise Refused(f"한도 위반 {', '.join(c['blocked_by'])}: {json.dumps(details, ensure_ascii=False)}")
     if not v["passed"]:
         details = [r for r in v["results"] if not r["passed"]]
-        raise Refused(f"검증 실패 {v['failed']}: {json.dumps(details, ensure_ascii=False)}")
+        raise Refused(f"검증 실패 {', '.join(v['failed'])}: {json.dumps(details, ensure_ascii=False)}")
     plan, meta = store.load_plan(run_id)
     if plan.orders.empty:
         raise Refused("주문 0건: 목표 비중과 차이가 기준 미만이라 주문지를 만들지 않음")

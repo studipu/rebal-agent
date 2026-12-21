@@ -45,12 +45,12 @@ def run(fund_id: str) -> int:
         print(f"\n[{fund_id}] run_id={run_id}")
     comp = _result(r, "compliance")
     if comp:
-        print(f"  한도 점검: {'통과' if comp.get('passed') else '위반 ' + str(comp.get('blocked_by'))}"
-              + (f"  경고 {comp['warnings']}" if comp.get("warnings") else ""))
+        print(f"  한도 점검: {'통과' if comp.get('passed') else '위반 ' + ', '.join(comp.get('blocked_by') or [])}"
+              + (f"  경고 {', '.join(comp['warnings'])}" if comp.get("warnings") else ""))
     v = _result(r, "validation")
     if v:
         m = v.get("metrics") or {}
-        print(f"  검증: {'통과' if v.get('passed') else '실패 ' + str(v.get('failed'))}  "
+        print(f"  검증: {'통과' if v.get('passed') else '실패 ' + ', '.join(v.get('failed') or [])}  "
               f"이탈 종목 {m.get('M1_off_target_before')} → {m.get('M1_off_target_after')}")
     reason = inline.stop_reason(r)
     if reason:
