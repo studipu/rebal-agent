@@ -78,7 +78,7 @@ test("README 시연 녹화", async ({ page, baseURL }) => {
   const runPath = new URL(page.url()).pathname;
   await caption(page, "③ 점검 결과와 비중 변화, 그 아래 메일 초안 — 작성자 본인은 결재할 수 없다 (4-eyes)");
   await pause(page, 2200);
-  await page.getByText("결재 대상 원문", { exact: false }).scrollIntoViewIfNeeded();
+  await page.getByRole("heading", { level: 2, name: "주문 내역" }).evaluate((el) => el.scrollIntoView({ block: "start", behavior: "smooth" }));
   await pause(page, 1800);
 
   // 3. 펀드 공시: 보유 종목을 고르면 저장된 공시가 최신순으로
@@ -105,7 +105,7 @@ test("README 시연 녹화", async ({ page, baseURL }) => {
   await page.goto(runPath);
   const panel = page.getByRole("complementary", { name: "결재" });
   await expect(panel.getByRole("button", { name: "승인" })).toBeVisible();
-  await caption(page, "⑧ 승인자가 원문을 확인하고 승인");
+  await caption(page, "⑧ 승인자가 점검 결과와 비중 변화를 확인하고 승인");
   await pause(page, 1500);
   await panel.getByRole("button", { name: "승인" }).click();
   await expect(panel.getByRole("img", { name: /승인$/ })).toBeVisible();
