@@ -14,6 +14,7 @@ export function Layout() {
   const { user, can, logout, publicDemo } = useAuth();
   const loc = useLocation();
   const mainRef = useRef<HTMLElement>(null);
+  const navRef = useRef<HTMLUListElement>(null);
 
   // 배지 = "내가 결재할 수 있는" 문서 수 (서버가 준 can_decide 기준)
   const pending = useQuery({
@@ -27,6 +28,13 @@ export function Layout() {
   useEffect(() => {
     window.scrollTo(0, 0);
     mainRef.current?.focus({ preventScroll: true });
+    // 좁은 화면에서 옆으로 미는 메뉴: 지금 화면의 메뉴가 가려져 있으면 보이게 민다
+    const ul = navRef.current;
+    const here = ul?.querySelector(`[aria-current="page"], .${s.active}`)?.getBoundingClientRect();
+    if (!ul || !here) return;
+    const box = ul.getBoundingClientRect();
+    if (here.right > box.right) ul.scrollLeft += here.right - box.right;
+    else if (here.left < box.left) ul.scrollLeft -= box.left - here.left;
   }, [loc.pathname]);
 
   // 에이전트 토큰 메뉴: 실행 권한이 있거나 관리자일 때만 (열람자는 숨김)
@@ -42,7 +50,7 @@ export function Layout() {
           <span className={s.brandName}>결재 데스크</span>
         </NavLink>
         <nav aria-label="주 메뉴" className={s.navWrap}>
-          <ul className={s.nav}>
+          <ul className={s.nav} ref={navRef}>
             <li>
               <NavLink to="/inbox" className={({ isActive }) => cx(isActive || loc.pathname.startsWith("/runs/") ? s.active : "")}>
                 결재함

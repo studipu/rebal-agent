@@ -207,7 +207,7 @@ function TokensView({ mayIssue, admin }: { mayIssue: boolean; admin: boolean }) 
             </table>
           </div>
         ) : (
-          <div className={ui.ledgerEmpty}><p>아직 만든 토큰이 없습니다.</p></div>
+          <div className={cx(ui.ledger, ui.ledgerEmpty)}><p>아직 만든 토큰이 없습니다.</p></div>
         )}
       </section>
     </>

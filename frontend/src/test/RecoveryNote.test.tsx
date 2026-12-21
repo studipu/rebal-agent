@@ -84,5 +84,7 @@ test("참고(info)는 조용한 상자로, 다시 실행 버튼 없이", () => {
   const box = screen.getByRole("region", { name: "실행 결과 안내" });
   expect(box).toHaveTextContent("완료 · 새 공시 없음");
   expect(box.className).not.toMatch(/banner/);
+  expect(screen.getByText("완료 · 새 공시 없음")).toBeVisible();
+  expect(screen.getByText(failed.message)).not.toBeVisible(); // 자세한 내용은 펼쳐야 보인다
   expect(screen.queryByRole("button", { name: "다시 실행" })).not.toBeInTheDocument();
 });

@@ -37,6 +37,9 @@ body {
   font: 400 15px/1.6 var(--ui);
   font-variant-numeric: tabular-nums;
 }
+/* 한국어는 낱말 중간에서 줄을 바꾸지 않는다. 띄어쓰기 없이 긴 글자는 넘치지 않게 끊는다 */
+h1, h2, h3, p, li, dd, summary { word-break: keep-all; overflow-wrap: anywhere; }
+p { text-wrap: pretty; }
 a { color: var(--navy); text-underline-offset: 3px; }
 a:hover { color: var(--navy-hover); }
 /* 키보드로 움직일 때 지금 위치가 항상 보이게 */

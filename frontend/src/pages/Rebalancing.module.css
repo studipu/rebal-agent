@@ -1,0 +1,27 @@
+/* 펀드 표. 좁은 화면에서는 펀드마다 한 묶음으로 쌓아 "주문 만들기"가 화면 밖으로 밀려나지 않게 한다. */
+.funds td, .funds th { vertical-align: middle; }
+.off { color: var(--ink-2); }
+.off span { display: inline-block; margin-right: var(--s3); white-space: nowrap; }
+
+@media (max-width: 1140px) {
+  .funds table, .funds tbody { display: block; }
+  .funds thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .funds tbody tr { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s1); padding: var(--s4); border-top: 1px solid var(--rule); }
+  .funds tbody tr:first-child { border-top: 0; }
+  .funds tbody th, .funds tbody td { display: block; padding: 0; border: 0; white-space: normal; text-align: left; }
+  .funds tbody th { font-size: 16px; }
+  .funds tbody td[data-label] { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s4); }
+  .funds tbody td[data-label]::before { content: attr(data-label); color: var(--ink-2); }
+  .funds tbody td.stocks { display: block; margin-top: var(--s1); }
+  .funds tbody td.stocks::before { display: block; }
+  .funds button { width: 100%; margin-top: var(--s3); }
+}
+/* 중간 폭(작은 창·태블릿): 숫자 셋을 한 줄에, 벗어난 종목과 버튼을 그 아래 줄에 */
+@media (min-width: 600px) and (max-width: 1140px) {
+  .funds tbody tr { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s2) var(--s4); align-items: end; }
+  .funds tbody th { grid-column: 1 / -1; }
+  .funds tbody td[data-label] { display: block; text-align: left !important; }  /* 숫자 칸의 오른쪽 정렬(.num)보다 우선 */
+  .funds tbody td[data-label]::before { display: block; font-size: 13px; }
+  .funds tbody td.stocks { grid-column: span 2; margin-top: 0; }
+  .funds button { margin-top: 0; }
+}

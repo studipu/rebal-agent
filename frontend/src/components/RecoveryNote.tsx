@@ -57,8 +57,19 @@ function Rerun({ rec, run }: { rec: Recovery; run: Run }) {
 export function RecoveryNote({ rec, run }: { rec: Recovery | null | undefined; run?: Run }) {
   if (!rec) return null;
   const soft = rec.state === "retry_wait" || rec.state === "fallback";
-  // info: 설정에 따른 정상 결과(새 공시 없음, 문장 생성 꺼짐) → 경고색이 아닌 조용한 회색 상자
-  const box = rec.state === "info" ? cx(ui.notice, ui.noticeBlock) : cx(ui.banner, soft && ui.bannerNote);
+  // info: 설정에 따른 정상 결과(새 공시 없음, 문장 생성 꺼짐) → 경고색이 아닌 회색 한 줄. 자세한 내용은 펼쳐서
+  if (rec.state === "info")
+    return (
+      <section className={cx(ui.notice, ui.noticeBlock)} aria-label="실행 결과 안내">
+        <details>
+          <summary className={ui.noticeSummary}>{rec.title}{rec.cause_label ? ` · ${rec.cause_label}` : ""}</summary>
+          <p>{rec.message}</p>
+          <p><b>영향</b> {rec.impact}</p>
+          <p><b>할 일</b> {rec.action}</p>
+        </details>
+      </section>
+    );
+  const box = cx(ui.banner, soft && ui.bannerNote);
   return (
     <section className={box} aria-label="실행 결과 안내">
       <strong>{rec.title}{rec.cause_label ? ` · ${rec.cause_label}` : ""}</strong>
@@ -68,7 +79,7 @@ export function RecoveryNote({ rec, run }: { rec: Recovery | null | undefined; r
       )}
       <p><b>영향</b> {rec.impact}</p>
       <p><b>할 일</b> {rec.action}</p>
-      {run && rec.state !== "fallback" && rec.state !== "info" && <Rerun rec={rec} run={run} />}
+      {run && rec.state !== "fallback" && <Rerun rec={rec} run={run} />}
     </section>
   );
 }

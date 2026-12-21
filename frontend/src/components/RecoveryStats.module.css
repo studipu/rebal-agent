@@ -3,4 +3,5 @@
 .stats th[scope="row"] { width: 45%; text-align: left; }
 .stats td { font-variant-numeric: tabular-nums; }
 .stats caption { caption-side: top; text-align: left; font-weight: 600; color: var(--ink); padding: var(--s3) var(--s4) var(--s2); }
+.stats th[scope="row"], .stats td { white-space: normal !important; word-break: keep-all; overflow-wrap: anywhere; }
 .stats > * + * { margin-top: var(--s3); }
