@@ -5,6 +5,7 @@ import type { DisclosureFund, DisclosureReviewItem, RunDetail } from "../api/typ
 import { useAuth } from "../auth/context";
 import { pct, time, won } from "../lib/format";
 import ui from "./ui.module.css";
+import s from "./DisclosureReview.module.css";
 
 const reviewLabel = { unreviewed: "미확인", reviewed: "확인 완료", follow_up: "추가 검토 필요" };
 
@@ -53,7 +54,7 @@ function ReviewRow({ item, runId, mayReview }: { item: DisclosureReviewItem; run
     finally { setBusy(false); }
   }
   return (
-    <article className={ui.box} aria-label={`${item.corp_name} ${item.title}`}>
+    <article className={s.row} aria-label={`${item.corp_name} ${item.title}`}>
       <h3>{item.corp_name} · {item.title}{item.corrected ? " (정정 공시)" : ""}</h3>
       <p>{({ high: "중요", medium: "참고", low: "일반" } as Record<string, string>)[item.importance]} · {item.category_name} · 분류 {item.classified_by}</p>
       <p>{item.holding ? `보유 ${won(item.holding.quantity)}주 · 평가 비중 ${pct(item.holding.weight)}` : "관심 종목 · 보유 내역 연결 없음"}</p>
@@ -88,7 +89,7 @@ export function DisclosureReview({ run }: { run: RunDetail }) {
       <h2 className={ui.section}>공시별 내부 검토</h2>
       <p>중요도 순으로, 같은 중요도에서는 보유 비중이 큰 종목부터 표시합니다. 일반 공시도 모두 확인할 수 있습니다. 검토 기록은 매매 승인이나 공식 배포 승인이 아닙니다.</p>
       <p>미확인 {(data.items ?? []).filter((i) => i.review.status === "unreviewed").length}건 · 확인 완료 {(data.items ?? []).filter((i) => i.review.status === "reviewed").length}건 · 추가 검토 필요 {(data.items ?? []).filter((i) => i.review.status === "follow_up").length}건</p>
-      <div className={ui.field}><label htmlFor="review-filter">검토 상태 필터</label>
+      <div className={`${ui.field} ${s.filter}`}><label htmlFor="review-filter">검토 상태 필터</label>
         <select id="review-filter" value={filter} onChange={(e) => setFilter(e.target.value)}>
           <option value="all">전체 공시</option><option value="unreviewed">미확인</option><option value="follow_up">추가 검토 필요</option><option value="reviewed">확인 완료</option>
         </select>

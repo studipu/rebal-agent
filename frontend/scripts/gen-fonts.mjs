@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 const FONTS = [
   ["ibm-plex-sans-kr", [400, 500, 600]], // 화면 글꼴 (--ui)
-  ["noto-serif-kr", [400, 600]],         // 문서 글꼴 (--doc). 700 은 넣지 않는다 → 브라우저가 600 으로 그린다
+  ["noto-serif-kr", [600]],              // 결재 도장 글자에만 (--stamp)
 ];
 
 let out = "/* 자동 생성 파일 (scripts/gen-fonts.mjs). 직접 고치지 말 것. */\n";

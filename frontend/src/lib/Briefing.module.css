@@ -1,8 +1,8 @@
-/* 브리핑 원문: 명조, 읽는 문서 */
-.md { font: 400 16.5px/1.85 var(--doc); max-width: 72ch; }
-.md h1 { font: 700 23px/1.4 var(--doc); margin: 0 0 var(--s5); letter-spacing: -0.01em; }
-.md h2 { font: 600 18px/1.5 var(--doc); margin: var(--s6) 0 var(--s3); padding-bottom: var(--s2); border-bottom: 1px solid var(--rule); }
-.md h3 { font: 600 16.5px/1.6 var(--doc); margin: var(--s5) 0 var(--s2); }
+/* 브리핑 원문: 읽는 문서라 글자와 줄 간격을 조금 크게 */
+.md { font: 400 16.5px/1.85 var(--ui); max-width: 72ch; }
+.md h1 { font: 700 23px/1.4 var(--ui); margin: 0 0 var(--s5); letter-spacing: -0.01em; }
+.md h2 { font: 600 18px/1.5 var(--ui); margin: var(--s6) 0 var(--s3); padding-bottom: var(--s2); border-bottom: 1px solid var(--rule); }
+.md h3 { font: 600 16.5px/1.6 var(--ui); margin: var(--s5) 0 var(--s2); }
 .md ul { margin: 0 0 var(--s3); padding-left: 1.2em; }
 .md li { margin: 2px 0; }
 .md hr { border: 0; border-top: 1px solid var(--rule); margin: var(--s6) 0 var(--s4); }
@@ -10,7 +10,9 @@
 .md td, .md th { padding: 6px var(--s3); }
 .md td:last-child { text-align: right; }
 .md a { word-break: break-all; font-family: var(--ui); font-size: 14px; }
-.important { border-left: 3px solid var(--amber); padding-left: var(--s4); margin-left: calc(-1 * var(--s4) - 3px); }
+/* 중요 공시: 공시마다 테두리 하나, 제목만 주의색 */
+.important { border: 1px solid var(--rule-2); border-radius: var(--r-ctl); padding: var(--s4) var(--s5); margin-bottom: var(--s4); }
+.important h3 { margin-top: 0; color: var(--amber); }
 @media (max-width: 860px) {
-  .important { margin-left: 0; }
+  .important { padding: var(--s4); }
 }

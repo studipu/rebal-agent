@@ -12,7 +12,7 @@
   border: 1px solid var(--rule); padding: 6px var(--s2); text-align: left; vertical-align: top;
   white-space: pre-line; min-width: 56px; font-variant-numeric: tabular-nums;
 }
-.table th { background: #f5f6f5; font-weight: 600; }
+.table th { background: var(--band); font-weight: 600; }
 .more { margin-top: var(--s4); }
 
 @media (max-width: 860px) {
@@ -30,10 +30,10 @@
   display: block; max-width: 100%; min-height: 32px; padding: 5px var(--s3); text-align: left; cursor: pointer;
   border: 1px solid var(--rule-2); border-radius: var(--r-ctl); background: var(--sheet); color: var(--ink); font: 13px/1.5 var(--ui);
 }
-.quote:hover { border-color: var(--navy); }
+.quote:hover { border-color: var(--act); }
 .quote[aria-pressed="true"] { border-color: var(--amber); background: var(--amber-bg); }
 .labels { color: var(--ink-2); margin-right: var(--s2); overflow-wrap: anywhere; }
-.quoteText { color: var(--navy); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.quoteText { color: var(--act); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
 .caveat { margin: var(--s3) 0 0; font-size: 13px; color: var(--ink-2); max-width: 80ch; word-break: keep-all; }
 
 /* 원문에서 고른 자리 */

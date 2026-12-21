@@ -11,13 +11,13 @@
   border: 1.5px solid var(--rule-2); border-radius: 50%; font-size: 12px; color: var(--ink-2);
 }
 .steps li[data-s="idle"] { color: var(--ink-2); }
-.steps li[data-s="running"]::before { border-color: var(--navy); color: var(--navy); background: #e8eef6; animation: pulse 1.4s var(--ease) infinite alternate; }
+.steps li[data-s="running"]::before { border-color: var(--act); color: var(--act); background: var(--band-2); animation: pulse 1.4s var(--ease) infinite alternate; }
 .steps li[data-s="done"]::before { content: "✓"; border-color: var(--ok); background: var(--ok); color: #fff; }
 .steps li[data-s="stopped"]::before { content: "!"; border-color: var(--bad); background: var(--bad); color: #fff; }
 .steps li[data-s="failed"]::before { content: "×"; border-color: var(--bad); background: var(--bad); color: #fff; }
 .steps li[data-s="retry"]::before { content: "↻"; border-color: var(--amber); background: var(--amber-bg); color: var(--amber); }
 .steps li[data-s="stopped"] .stepOut, .steps li[data-s="failed"] .stepOut { color: var(--bad); }
-@keyframes pulse { from { box-shadow: 0 0 0 0 rgba(33, 68, 111, .35); } to { box-shadow: 0 0 0 5px rgba(33, 68, 111, 0); } }
+@keyframes pulse { from { box-shadow: 0 0 0 0 rgba(15, 98, 114, .35); } to { box-shadow: 0 0 0 5px rgba(15, 98, 114, 0); } }
 .stepName { font-weight: 500; }
 .stepOut { font-size: 14px; color: var(--ink-2); }
 .retryNote { color: var(--amber); font-weight: 500; }

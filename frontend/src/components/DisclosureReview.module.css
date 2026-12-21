@@ -1,0 +1,7 @@
+/* 공시별 검토 목록: 상자 안에 상자를 겹치지 않고 괘선으로만 나눈다 */
+.filter { max-width: 240px; margin-bottom: var(--s4); }
+.row { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s1); padding: var(--s5) 0; border-top: 1px solid var(--rule); }
+.row h3 { margin: 0 0 var(--s1); font: 600 16px/1.45 var(--ui); }
+.row p { margin: 0; font-size: 14px; }
+.row textarea { min-height: 56px; }
+.row > div { margin-top: var(--s2); }
