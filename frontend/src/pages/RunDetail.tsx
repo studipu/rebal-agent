@@ -1,4 +1,4 @@
-/* 문서 상세: 결재 대상 원문(브리핑 또는 주문 메일·주문 내역·점검 결과) + 결재 패널 + 이 문서의 실행 기록.
+/* 문서 상세: 결재 대상 원문(브리핑, 또는 점검 결과·주문 내역·주문 메일) + 결재 패널 + 이 문서의 실행 기록.
    아직 만드는 중(대기·실행 중)이면 진행 상황(SSE)을 보여 주고, 끝나면 문서 화면으로 바뀐다. */
 import { Link, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -136,6 +136,14 @@ function StaticSteps({ d }: { d: Detail }) {
   );
 }
 
+/* 점검 전체 결과 한마디. 서버의 passed 를 그대로 쓰고, 통과했어도 경고가 있으면 함께 적는다 */
+function Verdict({ res }: { res: ComplianceOut | ValidationOut | null | undefined }) {
+  if (!res) return <span className={ui.muted}>아직 점검하지 않음</span>;
+  if (!res.passed) return <span className={s.bad}>통과하지 못함</span>;
+  const warned = (res.results ?? []).filter((r) => !r.passed && r.severity === "warn").map((r) => r.rule);
+  return warned.length ? <span className={s.warn}>통과 · 경고 {warned.join(", ")}</span> : <span className={s.ok}>통과</span>;
+}
+
 /* 점검 상세: 서버가 준 값을 그대로, 사람이 읽는 말로 */
 function ChecksList({ res, labelOk = "통과" }: { res: ComplianceOut | ValidationOut | null | undefined; labelOk?: string }) {
   if (!res) return <p className={ui.muted}>아직 점검하지 않았습니다.</p>;
@@ -199,23 +207,41 @@ function DocView({ d }: { d: Detail }) {
           아래 점검 결과에서 사유를 확인하세요. 화면에서는 우회할 수 없습니다.
         </div>
       )}
-      {doc?.kind === "order_email" && (
-        <article className={s.sheet}>
-          <p className={s.sheetLabel}>결재 대상 원문 · 증권사 주문 메일 (order_email.eml)</p>
-          <h2 className={s.mailSubject}>{doc.title}</h2>
-          {/* 저장된 본문의 표만 표시 형식으로 변환. 다운로드 원문은 그대로 유지한다. */}
-          <OrderEmail text={doc.text} />
-        </article>
-      )}
+      {/* 승인자가 먼저 볼 것: 점검 결과 → 비중 변화 → 보낼 메일 원문 */}
+      <section aria-labelledby="h-checks">
+        <h2 className={ui.section} id="h-checks">점검 결과</h2>
+        <div className={ui.box}>
+          <div className={s.checkHead}>
+            <h3>한도 점검</h3>
+            <Verdict res={rb?.compliance} />
+          </div>
+          {rb?.compliance && <ChecksList res={rb.compliance} />}
+          {rb?.validation ? (
+            // 통과했으면 접어 두고, 통과하지 못했으면 사유가 바로 보이게 펼친다
+            <details className={s.more} open={!rb.validation.passed}>
+              <summary className={s.checkHead}>
+                <h3>독립 재계산 검증</h3>
+                <Verdict res={rb.validation} />
+              </summary>
+              <ChecksList res={rb.validation} />
+            </details>
+          ) : (
+            <div className={cx(s.checkHead, s.more)}>
+              <h3>독립 재계산 검증</h3>
+              <Verdict res={null} />
+            </div>
+          )}
+        </div>
+      </section>
       <section>
         <h2 className={ui.section}>주문 내역</h2>
         {orders.length ? (
-          <div className={ui.tableWrap}>
+          <div className={cx(ui.tableWrap, s.orders)}>
             <table>
               <thead>
                 <tr>
-                  <th>구분</th><th>종목</th><th className={ui.num}>수량</th><th className={ui.num}>기준가</th>
-                  <th className={ui.num}>예상금액(원)</th><th className={ui.num}>비중 전</th><th className={ui.num}>비중 후</th><th className={ui.num}>목표</th>
+                  <th>구분</th><th>종목</th><th className={ui.num}>비중 전</th><th className={ui.num}>비중 후</th><th className={ui.num}>목표</th>
+                  <th className={ui.num}>수량</th><th className={ui.num}>기준가</th><th className={ui.num}>예상금액(원)</th>
                 </tr>
               </thead>
               <tbody>
@@ -225,13 +251,13 @@ function DocView({ d }: { d: Detail }) {
                       {o.side === "SELL" ? "매도" : "매수"}
                       {o.scaled === "True" && <span className={ui.muted}> (축소)</span>}
                     </td>
-                    <td>{o.name} <span className={ui.muted}>{o.ticker}</span></td>
+                    <td className={s.stock}>{o.name} <span className={ui.muted}>{o.ticker}</span></td>
+                    <td className={ui.num}>{pct(o.weight_before)}</td>
+                    <td className={cx(ui.num, s.after)}>{pct(o.weight_after)}</td>
+                    <td className={ui.num}>{pct(o.target_weight)}</td>
                     <td className={ui.num}>{won(o.quantity)}</td>
                     <td className={ui.num}>{won(o.ref_price)}</td>
                     <td className={ui.num}>{won(o.est_amount)}</td>
-                    <td className={ui.num}>{pct(o.weight_before)}</td>
-                    <td className={ui.num}>{pct(o.weight_after)}</td>
-                    <td className={ui.num}>{pct(o.target_weight)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -241,14 +267,14 @@ function DocView({ d }: { d: Detail }) {
           <p className={ui.muted}>주문이 없습니다.</p>
         )}
       </section>
-      <section>
-        <h2 className={ui.section}>한도 점검</h2>
-        <div className={ui.box}><ChecksList res={rb?.compliance} /></div>
-      </section>
-      <section>
-        <h2 className={ui.section}>독립 재계산 검증</h2>
-        <div className={ui.box}><ChecksList res={rb?.validation} /></div>
-      </section>
+      {doc?.kind === "order_email" && (
+        <article className={s.sheet}>
+          <p className={s.sheetLabel}>결재 대상 원문 · 증권사 주문 메일 (order_email.eml)</p>
+          <h2 className={s.mailSubject}>{doc.title}</h2>
+          {/* 저장된 본문의 표만 표시 형식으로 변환. 다운로드 원문은 그대로 유지한다. */}
+          <OrderEmail text={doc.text} />
+        </article>
+      )}
     </div>
   );
 }

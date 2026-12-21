@@ -97,3 +97,14 @@ test("공시 브리핑에 검토가 끝나지 않은 공시가 남아 있으면 
   renderApp(<ApprovalPanel run={{ ...base, kind: "disclosure", disclosure: done }} onChanged={() => {}} />, { user: users.approver });
   expect(screen.queryByText("검토가 끝나지 않은 공시가 있습니다")).not.toBeInTheDocument();
 });
+
+test("도장: 세 글자 이름은 도장 안에, 더 긴 이름은 도장 아래에 적는다 (글자가 테두리를 넘지 않게)", () => {
+  mockFetch({});
+  const signed = (reviewer: string) => ({ ...base, status: "approved", approval: { ...base.approval!, status: "approved", reviewer } }) as typeof base;
+  const { unmount } = renderApp(<ApprovalPanel run={signed("이승인")} onChanged={() => {}} />);
+  expect(screen.getByRole("img", { name: "이승인 승인" })).toHaveTextContent("이승인승인");
+  unmount();
+  renderApp(<ApprovalPanel run={signed("시험승인1")} onChanged={() => {}} />);
+  expect(screen.getByRole("img", { name: "시험승인1 승인" })).toHaveTextContent(/^승인$/);
+  expect(screen.getByText("시험승인1")).toBeInTheDocument();
+});

@@ -11,6 +11,7 @@
 .desk > * { min-width: 0; }
 .docCol { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); }
 .docCol > section > h2 { margin-top: var(--s3); }
+.docCol > section:first-child > h2 { margin-top: 0; }
 .sheet {
   background: var(--sheet); border: 1px solid var(--rule);
   box-shadow: 0 1px 0 var(--rule), 0 12px 24px -18px rgba(29, 35, 43, .35);
@@ -24,6 +25,22 @@
 
 .sell { color: #1f4f8f; white-space: nowrap; }
 .buy { color: #8f2f1f; white-space: nowrap; }
+
+/* 주문 내역: 종목명은 한 줄로, 코드는 그 아래 줄에 */
+.orders th, .orders td { padding-inline: var(--s3); }
+.orders th { white-space: nowrap; }
+.stock { white-space: nowrap; }
+.stock span { display: block; font-size: 13px; }
+.after { font-weight: 600; }
+
+.checkHead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s1) var(--s4); }
+.checkHead h3 { font: 600 15px/1.4 var(--ui); margin: 0; }
+.checkHead + .checks { margin-top: var(--s2); }
+.more { margin-top: var(--s3); padding-top: var(--s3); border-top: 1px solid var(--rule-2); }
+summary.checkHead { cursor: pointer; }
+/* flex 요약줄에는 기본 삼각형이 없어서 펼침 여부를 글자로 알린다 */
+summary.checkHead h3::after { content: "펼치기"; margin-left: var(--s2); font: 400 13px/1.4 var(--ui); color: var(--navy); text-decoration: underline; text-underline-offset: 3px; }
+.more[open] > summary h3::after { content: "접기"; }
 
 .checks { list-style: none; margin: 0; padding: 0; font-size: 14px; }
 .checks li { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: var(--s3); padding: 8px 0; border-top: 1px solid var(--rule); }

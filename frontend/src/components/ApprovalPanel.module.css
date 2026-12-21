@@ -7,7 +7,7 @@
 .kyuljae > div + div { border-left: 1.5px solid var(--ink); }
 .head { text-align: center; font-size: 13px; padding: 4px 0; border-bottom: 1px solid var(--ink); background: #f5f6f5; }
 .cell { position: relative; display: grid; place-items: center; align-content: center; min-height: 104px; padding: var(--s2); text-align: center; gap: 2px; }
-.name { font: 600 15px/1.3 var(--doc); }
+.name { font: 600 15px/1.3 var(--doc); max-width: 100%; word-break: keep-all; overflow-wrap: anywhere; }
 .when { font-size: 12px; color: var(--ink-2); }
 .waitText { font-size: 13px; color: var(--ink-2); }
 .wait { background: repeating-linear-gradient(-45deg, transparent 0 6px, rgba(29, 35, 43, .035) 6px 7px); }
