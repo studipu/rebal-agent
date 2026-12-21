@@ -10,8 +10,8 @@
   border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--ink);
   font: inherit; cursor: pointer;
 }
-.tab:hover { background: rgba(29, 35, 43, .06); }
-.tab[aria-selected="true"] { background: var(--sheet); box-shadow: inset 3px 0 0 var(--navy); }
+.tab:hover { background: var(--band); }
+.tab[aria-selected="true"] { background: var(--band-2); }
 .tabName { font-weight: 600; }
 .tabMeta { font-size: 12px; color: var(--ink-2); }
 

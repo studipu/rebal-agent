@@ -14,13 +14,13 @@
 .docCol > section:first-child > h2 { margin-top: 0; }
 .sheet {
   background: var(--sheet); border: 1px solid var(--rule);
-  box-shadow: 0 1px 0 var(--rule), 0 12px 24px -18px rgba(29, 35, 43, .35);
   padding: var(--s6) var(--s7); min-width: 0;
 }
+.sheet > section + .sheetLabel { margin-top: var(--s6); }
 .sheetLabel { font-size: 13px; color: var(--ink-2); margin: 0 0 var(--s4); padding-bottom: var(--s3); border-bottom: 1px solid var(--rule); }
 
 /* 메일 원문: 보내는 글자 그대로 */
-.mailSubject { font: 600 18px/1.5 var(--doc); margin: 0 0 var(--s4); }
+.mailSubject { font: 600 18px/1.5 var(--ui); margin: 0 0 var(--s4); }
 .mail { white-space: pre-wrap; font: 400 15px/1.75 var(--ui); margin: 0; overflow-x: auto; }
 
 .sell { color: #1f4f8f; white-space: nowrap; }
@@ -39,7 +39,7 @@
 .more { margin-top: var(--s3); padding-top: var(--s3); border-top: 1px solid var(--rule-2); }
 summary.checkHead { cursor: pointer; }
 /* flex 요약줄에는 기본 삼각형이 없어서 펼침 여부를 글자로 알린다 */
-summary.checkHead h3::after { content: "펼치기"; margin-left: var(--s2); font: 400 13px/1.4 var(--ui); color: var(--navy); text-decoration: underline; text-underline-offset: 3px; }
+summary.checkHead h3::after { content: "펼치기"; margin-left: var(--s2); font: 400 13px/1.4 var(--ui); color: var(--act); text-decoration: underline; text-underline-offset: 3px; }
 .more[open] > summary h3::after { content: "접기"; }
 
 .checks { list-style: none; margin: 0; padding: 0; font-size: 14px; }

@@ -1,26 +1,33 @@
-/* 결재 데스크 디자인 토큰 (지금 화면 app.css 에서 그대로 옮김) + 요소 기본 모양.
-   한 곳에만 힘을 준다: 결재란과 인주 도장. 나머지는 먹색 글자와 괘선으로 조용하게.
+/* 결재 데스크 디자인 토큰 + 요소 기본 모양.
+   색은 로고에서 가져온다: 짙은 청록(사이드바), 옅은 청록(지금 메뉴), 그 사이의 청록(버튼·링크).
+   인주색과 명조체는 결재 도장에만 쓴다 → 화면에서 도장이 가장 먼저 눈에 띈다.
    컴포넌트 모양은 각 컴포넌트의 CSS Module 에 있다. 여기는 변수와 HTML 요소 기본값만. */
 
 :root {
-  --paper: #eceeeb;      /* 책상 */
-  --sheet: #ffffff;      /* 문서 */
-  --ink: #1d232b;        /* 먹 */
-  --ink-2: #555f6a;      /* 보조 글자 (흰 바탕 6.3:1) */
-  --rule: #d3d8dc;       /* 괘선 */
-  --rule-2: #a5adb5;
-  --navy: #21446f;       /* 실행 버튼, 링크 */
-  --navy-hover: #183456;
-  --seal: #c1261a;       /* 인주: 승인 도장에만 쓴다 */
-  --amber: #8a5300;      /* 중요·주의 표시 */
-  --amber-bg: #fbf3e4;
-  --ok: #2d6a3a;
-  --bad: #9b2c22;
-  --bad-bg: #fbecea;
-  --focus: #2f6fd6;
+  --sheet: #ffffff;      /* 본문 바탕, 상자 */
+  --band: #eef4f5;       /* 옅은 면: 표 머리, 안내, 결재 패널 */
+  --band-2: #dcebed;     /* 고른 항목, 진행 중 */
+  --side: #233e50;       /* 사이드바, 로그인 바탕 (로고 바탕색) */
+  --side-2: #34546a;     /* 사이드바 위 마우스 */
+  --side-ink: #f5f7f8;   /* 사이드바 글자 (로고 흰색) */
+  --side-ink-2: #b9ccd6; /* 사이드바 보조 글자 */
+  --mint: #8eb9bf;       /* 지금 메뉴 (로고 옅은 청록) */
+  --ink: #15242e;        /* 글자 */
+  --ink-2: #4d5f6b;      /* 보조 글자 */
+  --rule: #d3dee2;       /* 괘선 */
+  --rule-2: #93a5af;
+  --act: #0f6272;        /* 실행 버튼, 링크 */
+  --act-hover: #0a4a57;
+  --seal: #c1261a;       /* 인주: 결재 도장과 승인 버튼에만 쓴다 */
+  --amber: #875000;      /* 중요·주의 표시 */
+  --amber-bg: #fdf0d5;
+  --ok: #1f6b45;
+  --bad: #a1281d;
+  --bad-bg: #fce9e6;
+  --focus: #1d6fd1;
 
   --ui: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
-  --doc: "Noto Serif KR", "AppleMyungjo", "Batang", serif;
+  --stamp: "Noto Serif KR", "AppleMyungjo", "Batang", serif;  /* 도장 글자에만 */
   --mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
 
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px;
@@ -32,7 +39,7 @@
 html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0;
-  background: var(--paper);
+  background: var(--sheet);
   color: var(--ink);
   font: 400 15px/1.6 var(--ui);
   font-variant-numeric: tabular-nums;
@@ -40,8 +47,8 @@ body {
 /* 한국어는 낱말 중간에서 줄을 바꾸지 않는다. 띄어쓰기 없이 긴 글자는 넘치지 않게 끊는다 */
 h1, h2, h3, p, li, dd, summary { word-break: keep-all; overflow-wrap: anywhere; }
 p { text-wrap: pretty; }
-a { color: var(--navy); text-underline-offset: 3px; }
-a:hover { color: var(--navy-hover); }
+a { color: var(--act); text-underline-offset: 3px; }
+a:hover { color: var(--act-hover); }
 /* 키보드로 움직일 때 지금 위치가 항상 보이게 */
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
 [hidden] { display: none !important; }
@@ -55,7 +62,7 @@ textarea { min-height: 72px; resize: vertical; }
 
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { padding: 10px var(--s4); border-top: 1px solid var(--rule); text-align: left; vertical-align: top; }
-thead th { border-top: 0; font-weight: 500; color: var(--ink-2); font-size: 13px; background: #f7f8f7; }
+thead th { border-top: 0; font-weight: 500; color: var(--ink-2); font-size: 13px; background: var(--band); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; animation-iteration-count: 1 !important; }
