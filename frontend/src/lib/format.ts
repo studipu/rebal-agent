@@ -129,6 +129,35 @@ export const EVENT: Record<string, string> = {
   submitted: "결재 요청", draft_created: "초안 작성", approved: "승인", rejected: "반려", exported: "보관함으로 내보냄", invalidated: "무효 처리",
 };
 
+/** 실행 기록의 도구 이름 → 사람이 읽는 말. 없는 이름은 원래 이름만 보여 준다 */
+export const TOOL: Record<string, string> = {
+  request_run: "실행 요청", rerun_run: "다시 실행", read_portfolio: "보유내역 읽기", compute_rebalance: "주문 계산",
+  check_compliance: "한도 점검", validate_orders: "독립 재계산 검증", write_order_sheet: "주문지 작성", draft_order_email: "증권사 메일 초안",
+  fetch_disclosures: "공시 수집", analyze_disclosures: "공시 분류", draft_briefing: "브리핑 초안", submit_briefing: "브리핑 제출",
+  review_disclosure: "공시 검토", ingest_disclosures: "시장 공시 저장", get_run_status: "상태 확인", get_audit_log: "실행 기록 보기",
+  export_approved: "보관함으로 내보내기", "approval.approve": "승인", "approval.reject": "반려",
+};
+
+/** 실행 기록의 결과 한 줄. 값은 서버 기록 그대로, 아는 항목만 우리말 이름을 붙인다. 빈 목록은 적지 않는다 */
+export function auditText(res: Record<string, unknown>): string {
+  if (res.refused) return `거절: ${String(res.reason ?? "")}`;
+  const one = (k: string, x: unknown): string => {
+    if (Array.isArray(x) && !x.length) return "";
+    const val = Array.isArray(x) ? x.join(", ") : typeof x === "object" && x !== null ? JSON.stringify(x) : String(x);
+    if (k === "passed" && typeof x === "boolean") return x ? "통과" : "통과하지 못함";
+    if (k === "scaled" && typeof x === "boolean") return x ? "현금 부족으로 매수 축소" : "";
+    if (k === "n_orders") return `주문 ${val}건`;
+    if (k === "rejections") return `문장 반려 ${val}회`;
+    if (k === "blocked_by") return `위반 ${val}`;
+    if (k === "warnings") return `경고 ${val}`;
+    if (k === "failed") return `실패 ${val}`;
+    if (k === "status") return STATE[val] ?? `${k} ${val}`;
+    if (k === "source") return `문장 출처 ${val === "llm" ? "Claude" : val.startsWith("template") ? "템플릿" : val}`;
+    return `${k} ${val}`;
+  };
+  return Object.entries(res).filter(([k]) => k !== "run_id" && k !== "path").map(([k, x]) => one(k, x)).filter(Boolean).join(" · ");
+}
+
 /** 점검 상세 한 줄 (서버 값 그대로, 비율은 한도 경계가 가려지지 않게 넷째 자리까지) */
 export function detailText(d: unknown): string {
   if (typeof d === "string") return d;

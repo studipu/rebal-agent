@@ -2,13 +2,14 @@
 
 /* ---------- 글자 ---------- */
 .pageTitle { font: 600 28px/1.25 var(--doc); letter-spacing: -0.015em; margin: 0 0 var(--s2); }
-.lede { margin: 0 0 var(--s6); color: var(--ink-2); max-width: 60ch; }
+.lede { margin: 0 0 var(--s6); color: var(--ink-2); max-width: 68ch; }
 .section { font: 600 17px/1.4 var(--ui); margin: 0 0 var(--s3); }
 .block { margin-top: var(--s7); }
 .block:first-child { margin-top: 0; }
 .sectionNote { margin: calc(-1 * var(--s2)) 0 var(--s3); font-size: 13px; color: var(--ink-2); }
 .muted { color: var(--ink-2); }
 .num { text-align: right !important; white-space: nowrap; }
+.keep { white-space: nowrap; }
 .srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .loading { color: var(--ink-2); padding: var(--s6) 0; }
 .errorBox { padding: var(--s5); background: var(--sheet); border-left: 3px solid var(--bad); }
@@ -71,6 +72,7 @@ a.ledgerRow:hover { background: #f6f7f6; color: inherit; }
 .rowReason { display: block; margin-top: 2px; font-size: 13px; color: var(--ink-2); }
 .ledgerEmpty { padding: var(--s6) var(--s5); color: var(--ink-2); }
 .ledgerEmpty p { margin: 0 0 var(--s3); }
+.ledgerEmpty p:last-child { margin-bottom: 0; }
 .ledgerEmpty .btn { margin-right: var(--s2); }
 .moreRow { margin-top: var(--s4); display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; }
 
@@ -93,12 +95,15 @@ a.ledgerRow:hover { background: #f6f7f6; color: inherit; }
 .notice strong { display: block; font-weight: 600; margin-bottom: 2px; }
 .notice p { margin: 0; color: var(--ink-2); word-break: keep-all; overflow-wrap: anywhere; }
 .noticeBlock { margin-bottom: var(--s5); }
+.noticeSummary { cursor: pointer; font-weight: 600; }
+.notice details[open] > summary { margin-bottom: var(--s1); }
 .notice + .notice { margin-top: var(--s2); }
 /* 주의: 결재를 막지 않는 확인 요청 (호박색) */
 .caution { border-left-color: var(--amber); background: var(--amber-bg); }
 .caution strong { color: var(--amber); }
 .caution p { color: var(--ink); }
 .banner { padding: var(--s4) var(--s5); border-left: 3px solid var(--bad); background: var(--bad-bg); margin-bottom: var(--s5); }
+.banner p { margin: var(--s1) 0 0; }
 .banner strong { display: block; margin-bottom: var(--s1); }
 .bannerNote { border-color: var(--amber); background: var(--amber-bg); }
 /* 권한이 없어 버튼을 쓸 수 없을 때의 한 줄 설명 */

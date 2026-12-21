@@ -1,5 +1,7 @@
 .actor { font-size: 13px; }
-.human { color: var(--seal); font-weight: 500; }
+/* 사람이 한 일은 굵게. 인주색은 승인에만 쓴다 */
+.human { font-weight: 600; }
+.tool { display: block; font-size: 13px; color: var(--ink-2); }
 .user { display: block; color: var(--ink); font-weight: 400; }
 .res { font-size: 13px; color: var(--ink-2); max-width: 48ch; }
 .bad { color: var(--bad); }

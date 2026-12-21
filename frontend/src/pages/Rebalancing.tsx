@@ -12,6 +12,7 @@ import { useRunner } from "../hooks/useRunner";
 import { pct, won } from "../lib/format";
 import ui from "../components/ui.module.css";
 import rp from "../components/RunProgress.module.css";
+import s from "./Rebalancing.module.css";
 
 export function Rebalancing() {
   const { user, canRun } = useAuth();
@@ -21,11 +22,11 @@ export function Rebalancing() {
   const boxRef = useRef<HTMLElement>(null);
   const mayRun = canRun("rebalancing");
 
-  // 펀드를 고르면 진행 상자로 화면을 옮긴다 (움직임 줄이기 설정이면 바로)
+  // 진행 상자가 화면 밖이면 보일 만큼만 옮긴다 → 누른 버튼과 진행 상황이 되도록 한 화면에 (움직임 줄이기 설정이면 바로)
   useEffect(() => {
     if (!fund) return;
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    boxRef.current?.scrollIntoView?.({ behavior: reduce ? "auto" : "smooth", block: "start" });
+    boxRef.current?.scrollIntoView?.({ behavior: reduce ? "auto" : "smooth", block: "nearest" });
   }, [fund, runner.runId]);
 
   if (funds.isPending) return <Loading />;
@@ -41,32 +42,33 @@ export function Rebalancing() {
       <section className={ui.block} aria-labelledby="h-funds">
         <h2 className={ui.section} id="h-funds">펀드</h2>
         {!mayRun && <p className={ui.permNote} id="fund-perm">{noPermText(user?.role_label, "run")}</p>}
-        <div className={ui.tableWrap}>
-          <table>
-            <thead>
-              <tr>
-                <th>펀드</th>
-                <th className={ui.num}>순자산(원)</th>
-                <th className={ui.num}>현금(원)</th>
-                <th className={ui.num}>현금 비중</th>
-                <th>목표에서 벗어난 종목 (기준 ±{pct(pf.drift_threshold, 0)})</th>
-                <th><span className={ui.srOnly}>실행</span></th>
+        {/* role 을 직접 적는 이유: 좁은 화면에서 CSS 로 줄을 쌓으면 브라우저가 표로 읽어 주지 않을 수 있다 */}
+        <div className={cx(ui.tableWrap, s.funds)}>
+          <table role="table">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th role="columnheader">펀드</th>
+                <th role="columnheader" className={ui.num}>순자산(원)</th>
+                <th role="columnheader" className={ui.num}>현금(원)</th>
+                <th role="columnheader" className={ui.num}>현금 비중</th>
+                <th role="columnheader">목표에서 벗어난 종목 (기준 ±{pct(pf.drift_threshold, 0)})</th>
+                <th role="columnheader"><span className={ui.srOnly}>실행</span></th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {pf.funds.map((f) => (
-                <tr key={f.fund_id}>
-                  <th scope="row">{f.fund_id}</th>
-                  <td className={ui.num}>{won(f.nav_krw)}</td>
-                  <td className={ui.num}>{won(f.cash_krw)}</td>
-                  <td className={ui.num}>{pct(f.cash_weight)}</td>
-                  <td>
+                <tr key={f.fund_id} role="row">
+                  <th scope="row" role="rowheader">{f.fund_id}</th>
+                  <td role="cell" data-label="순자산(원)" className={ui.num}>{won(f.nav_krw)}</td>
+                  <td role="cell" data-label="현금(원)" className={ui.num}>{won(f.cash_krw)}</td>
+                  <td role="cell" data-label="현금 비중" className={ui.num}>{pct(f.cash_weight)}</td>
+                  <td role="cell" data-label="목표에서 벗어난 종목" className={s.stocks}>
                     {f.n_off_target}개{" "}
-                    <span className={ui.muted}>
-                      {f.off_target.map((o) => `${o.name} ${pct(o.weight, 1)}→${pct(o.target_weight, 1)}`).join(", ")}
+                    <span className={s.off}>
+                      {f.off_target.map((o) => <span key={o.name}>{o.name} {pct(o.weight, 1)}→{pct(o.target_weight, 1)}</span>)}
                     </span>
                   </td>
-                  <td>
+                  <td role="cell">
                     <button
                       type="button"
                       className={cx(ui.btn, ui.secondary)}

@@ -25,6 +25,13 @@
 .end { margin-top: var(--s4); display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; }
 .end:empty { display: none; }
 
+/* 넓은 화면: 단계를 옆으로 놓아 펀드 표·진행 상황·다음 버튼이 한 화면에 들어오게 */
+@media (min-width: 1100px) {
+  .steps { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--s4); }
+  .steps li { grid-template-columns: 24px minmax(0, 1fr); gap: var(--s2); padding-bottom: 0; align-content: start; }
+  .stepOut { overflow-wrap: anywhere; word-break: keep-all; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   /* 반복 애니메이션은 아예 끈다 */
   .steps li[data-s="running"]::before { animation: none; }

@@ -23,7 +23,7 @@ const DOWNLOADS = ["order_sheet.xlsx", "order_email.eml", "briefing.md", "compli
 
 const titleOf = (d: Detail) => {
   const meta = (d.run.meta ?? {}) as { fund_id?: string };
-  return d.kind === "disclosure" ? `${d.disclosure?.fund?.name ?? "관심 종목"} 공시 브리핑 ${d.run.asof}` : `${meta.fund_id ?? ""} 리밸런싱 주문 ${d.run.asof}`;
+  return d.kind === "disclosure" ? `${d.disclosure?.fund?.name ?? "관심 종목"} 공시 브리핑` : `${meta.fund_id ?? ""} 리밸런싱 주문`;
 };
 
 export function RunDetail() {
@@ -62,7 +62,7 @@ export function RunDetail() {
       <Link className={ui.back} to="/inbox">결재함으로</Link>
       <div className={s.docHead}>
         <div>
-          <h1 className={ui.pageTitle}>{titleOf(d)}</h1>
+          <h1 className={ui.pageTitle}>{titleOf(d)} <span className={ui.keep}>{d.run.asof}</span></h1>
           <dl className={s.meta}>
             <div><dt>상태</dt><dd><StateTag status={isBlocked(d.status) ? d.status : d.approval?.status || d.status} /></dd></div>
             <div><dt>run</dt><dd>{runId}</dd></div>
@@ -102,7 +102,7 @@ function RunLive({ d, onDone }: { d: Detail; onDone: () => Promise<void> }) {
   return (
     <>
       <Link className={ui.back} to="/inbox">결재함으로</Link>
-      <h1 className={ui.pageTitle}>{titleOf(d)}</h1>
+      <h1 className={ui.pageTitle}>{titleOf(d)} <span className={ui.keep}>{d.run.asof}</span></h1>
       <p className={ui.lede}>서버의 작업 워커가 이 문서를 만들고 있습니다. 끝나면 이 화면이 결재할 수 있는 문서로 바뀝니다.</p>
       <section className={rp.runner} aria-labelledby="h-run">
         <h2 className={ui.section} id="h-run">진행 상황</h2>
